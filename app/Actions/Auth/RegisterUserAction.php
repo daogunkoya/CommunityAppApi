@@ -73,7 +73,8 @@ class RegisterUserAction
             $userData['date_of_birth'] = $data['date_of_birth'];
         }
         if (!empty($data['gender'])) {
-            $userData['gender'] = $data['gender'];
+            // The web form uses a hyphenated value while the persisted enum uses underscores.
+            $userData['gender'] = str_replace('-', '_', $data['gender']);
         }
 
         $user = User::create($userData);
