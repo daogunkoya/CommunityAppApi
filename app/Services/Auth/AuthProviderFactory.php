@@ -19,8 +19,7 @@ class AuthProviderFactory
         return match($authType) {
             AuthType::EMAIL => new EmailAuthAdapter(),
             AuthType::GOOGLE => new GoogleAuthAdapter(),
-            AuthType::FACEBOOK => new FacebookAuthAdapter(),
-            AuthType::APPLE => new AppleAuthAdapter(),
+            AuthType::FACEBOOK, AuthType::APPLE => throw new InvalidArgumentException('This sign-in provider is disabled.'),
         };
     }
 }

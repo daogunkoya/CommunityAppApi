@@ -52,6 +52,12 @@ class UnifiedAuthController extends Controller
             // Get auth type (default to email if not provided)
             $authTypeValue = (int) $request->input('auth_type', 1);
             $authType = AuthType::fromInt($authTypeValue);
+            if (!in_array($authType, [AuthType::EMAIL, AuthType::GOOGLE], true)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'This sign-in provider is disabled. Use Google or email.',
+                ], 422);
+            }
             $credentials = $request->input('credentials');
 
             // Validate credentials based on auth type

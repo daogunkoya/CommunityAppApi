@@ -82,10 +82,8 @@ class FacebookAuthAdapter implements AuthProviderInterface
 
     public function verifyToken(string $token): bool
     {
-        // TODO: Implement actual Facebook token verification
-        // For now, return true for testing
-        // In production, you would verify the token with Facebook's API
-        return true;
+        // Fail closed until server-side provider verification is implemented.
+        return false;
     }
 
     public function getUserInfo(string $token): array
