@@ -50,8 +50,9 @@ test('user can upload profile picture', function () {
     $this->user->refresh();
 
     expect($this->user->profile_picture)->not->toBeNull();
-    expect($this->user->profile_picture)->toStartWith('profile-pictures/');
-    expect(Storage::disk('public')->exists($this->user->profile_picture))->toBeTrue();
+    expect($this->user->getRawOriginal('profile_picture'))->toStartWith('profile-pictures/');
+    expect($this->user->profile_picture)->toContain('/storage/profile-pictures/');
+    expect(Storage::disk('public')->exists($this->user->getRawOriginal('profile_picture')))->toBeTrue();
 });
 
 test('user can upload base64 profile picture', function () {
@@ -68,8 +69,9 @@ test('user can upload base64 profile picture', function () {
     $this->user->refresh();
 
     expect($this->user->profile_picture)->not->toBeNull();
-    expect($this->user->profile_picture)->toStartWith('profile-pictures/');
-    expect(Storage::disk('public')->exists($this->user->profile_picture))->toBeTrue();
+    expect($this->user->getRawOriginal('profile_picture'))->toStartWith('profile-pictures/');
+    expect($this->user->profile_picture)->toContain('/storage/profile-pictures/');
+    expect(Storage::disk('public')->exists($this->user->getRawOriginal('profile_picture')))->toBeTrue();
 });
 
 test('user validates email uniqueness', function () {

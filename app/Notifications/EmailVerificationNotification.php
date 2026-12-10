@@ -7,10 +7,6 @@ namespace App\Notifications;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
-use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Config;
-use Illuminate\Support\Facades\URL;
-use App\Models\User;
 
 class EmailVerificationNotification extends Notification
 {
@@ -38,17 +34,11 @@ class EmailVerificationNotification extends Notification
      */
     public function toMail(object $notifiable): MailMessage
     {
-        $verificationUrl = URL::temporarySignedRoute(
-            'verification.verify',
-            now()->addHours(24),
-            [
-                'id' => $notifiable->getKey(),
-                'hash' => sha1($notifiable->getEmailForVerification()),
-                'token' => $this->token,
-            ]
-        );
-
-        $spaUrl = Config::get('app.frontend_url') ?? Config::get('app.url');
+        $spaUrl = \App\Support\FrontendUrl::base();
+        $verificationUrl = rtrim($spaUrl, '/').'/verify-email?'.http_build_query([
+            'id' => $notifiable->getKey(),
+            'token' => $this->token,
+        ]);
 
         return (new MailMessage)
             ->subject('Verify Your Email Address - MatchGrinder')

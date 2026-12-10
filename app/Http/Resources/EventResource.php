@@ -62,7 +62,11 @@ class EventResource extends JsonResource
             'current_participants' => $this->participants()->count(),
             'waiting_list_enabled' => (bool) $this->waiting_list_enabled,
             'is_full' => (bool) ($this->max_participants && $this->participants()->count() >= $this->max_participants),
-            'organiser' => new UserResource($this->whenLoaded('organiser')),
+            'organiser' => $this->whenLoaded('organiser', fn () => $this->organiser ? [
+                ...(new UserResource($this->organiser))->toArray($request),
+                'name' => $this->organiser->full_name,
+                'avatar' => $this->organiser->profile_picture,
+            ] : null),
             'participants' => $this->whenLoaded('participants', function () {
                 return $this->participants->map(function ($participant) {
                     return [

@@ -15,14 +15,15 @@ test('registration validation fails with missing fields', function () {
     $response = $this->postJson('/api/registration/register', []);
 
     $response->assertStatus(422)
-        ->assertJsonValidationErrors(['fullName', 'selectedSports', 'email', 'authProvider', 'dateOfBirth']);
+        ->assertJsonValidationErrors(['first_name', 'last_name', 'selectedSports', 'email', 'authProvider']);
 });
 
 test('user can register successfully', function () {
     $gameType = GameType::factory()->create(['name' => 'Tennis']);
 
     $response = $this->postJson('/api/registration/register', [
-        'fullName' => 'Test User',
+        'first_name' => 'Test',
+        'last_name' => 'User',
         'email' => 'test@example.com',
         'password' => 'password123',
         'authProvider' => 'email',
@@ -31,7 +32,7 @@ test('user can register successfully', function () {
         'mainGoal' => 'fun',
         'radius' => 10,
         'location' => 'New York, NY',
-        'dateOfBirth' => '1990-01-01',
+        'date_of_birth' => '1990-01-01',
     ]);
 
     $response->assertStatus(201)

@@ -14,6 +14,9 @@ use Illuminate\Support\Facades\Hash;
 Route::middleware([CorsMiddleware::class])->group(function () {
     // Login endpoint
     Route::post('/login', AuthLoginController::class);
+    Route::post('/forgot-password', [\App\Http\Controllers\Auth\AccountRecoveryController::class, 'sendResetLink'])->middleware('throttle:5,1');
+    Route::post('/reset-password', [\App\Http\Controllers\Auth\AccountRecoveryController::class, 'reset'])->middleware('throttle:5,1');
+    Route::post('/contact', \App\Http\Controllers\ContactController::class)->middleware('throttle:3,1');
 
     // Registration endpoints
     Route::prefix('registration')->group(function () {
@@ -23,7 +26,7 @@ Route::middleware([CorsMiddleware::class])->group(function () {
 
         // Email verification endpoints
         Route::get('/verify-email', [EmailVerificationController::class, 'verify'])->name('verification.verify');
-        Route::post('/resend-verification', [EmailVerificationController::class, 'resend'])->name('verification.resend');
+        Route::post('/resend-verification', [EmailVerificationController::class, 'resend'])->middleware('throttle:3,1')->name('verification.resend');
     });
 
     // Unified authentication endpoint

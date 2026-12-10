@@ -129,6 +129,14 @@ class Tournament extends Model
         return $this->participants()->where('is_waiting', false)->count();
     }
 
+    public function canAcceptRegistration(): bool
+    {
+        return in_array($this->status, ['approved', 'open', 'filling-fast', 'almost-full', 'upcoming'], true)
+            && $this->registration_enabled
+            && $this->registration_deadline?->isFuture()
+            && $this->starts_at?->isFuture();
+    }
+
     public function getWaitingListCountAttribute(): int
     {
         return $this->participants()->where('is_waiting', true)->count();

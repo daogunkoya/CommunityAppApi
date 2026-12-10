@@ -37,7 +37,7 @@ class EmailVerificationController extends Controller
 
         if ($user->verifyEmail($request->token)) {
             // Create token after successful verification
-            $token = $user->createToken('auth-token')->accessToken;
+            $tokenResult = $user->createToken('auth-token');
 
             return response()->json([
                 'message' => 'Email verified successfully! You can now log in.',
@@ -49,10 +49,10 @@ class EmailVerificationController extends Controller
                     'email_verified_at' => $user->email_verified_at,
                 ],
                 'token' => [
-                    'accessTokenId' => $token->id,
+                    'accessTokenId' => $tokenResult->token->id,
                     'tokenType' => 'Bearer',
                     'expiresIn' => 60 * 24 * 30, // 30 days
-                    'accessToken' => $token->token,
+                    'accessToken' => $tokenResult->accessToken,
                 ],
                 'verified' => true,
             ]);
@@ -67,15 +67,15 @@ class EmailVerificationController extends Controller
     public function resend(Request $request)
     {
         $request->validate([
-            'email' => 'required|email|exists:users,email',
+            'email' => 'required|email',
         ]);
 
         $user = User::where('email', $request->email)->first();
 
-        if ($user->email_verified_at) {
+        if (!$user || $user->email_verified_at) {
             return response()->json([
-                'message' => 'Email is already verified.',
-            ], 400);
+                'message' => 'If this account needs verification, an email will be sent.',
+            ]);
         }
 
         // Generate new verification token
@@ -85,7 +85,7 @@ class EmailVerificationController extends Controller
         $user->notify(new \App\Notifications\EmailVerificationNotification($verificationToken));
 
         return response()->json([
-            'message' => 'Verification email sent successfully.',
+            'message' => 'If this account needs verification, an email will be sent.',
         ]);
     }
 }

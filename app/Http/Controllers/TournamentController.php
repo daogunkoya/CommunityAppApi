@@ -231,7 +231,7 @@ class TournamentController extends Controller
     /**
      * Get a specific tournament with details
      */
-    public function show(Tournament $tournament): JsonResponse
+    public function show(Request $request, Tournament $tournament): JsonResponse
     {
         try {
             $tournament->load(['gameType', 'organiser', 'participants', 'matches', 'brackets']);
@@ -267,6 +267,10 @@ class TournamentController extends Controller
                     'min_participants' => $tournament->min_participants,
                     'current_participants' => $tournament->current_participants_count,
                     'waiting_list_count' => $tournament->waiting_list_count,
+                    'user_participation' => [
+                        'is_registered' => $tournament->participants()->where('user_id', $request->user()->id)->exists(),
+                        'can_register' => $tournament->canAcceptRegistration() && !$tournament->is_full,
+                    ],
                     'entry_fee' => $tournament->entry_fee,
                     'prize_pool' => $tournament->prize_pool,
                     'prize_description' => $tournament->prize_description,
@@ -454,10 +458,10 @@ class TournamentController extends Controller
             }
 
             // Check if registration is enabled
-            if (!$tournament->registration_enabled) {
+            if (!$tournament->canAcceptRegistration()) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Registration is not enabled for this tournament',
+                    'message' => 'Registration is closed for this tournament',
                 ], 400);
             }
 
