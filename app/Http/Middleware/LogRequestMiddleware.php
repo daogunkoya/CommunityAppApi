@@ -14,13 +14,13 @@ class LogRequestMiddleware
     {
         $userId = optional($request->user())->id;
 
+        // Allowlist operational metadata: bodies and queries can contain credentials
+        // or private content, including nested fields and verification tokens.
         Log::channel('request')->info('HTTP Request', [
             'method'  => $request->getMethod(),
             'path'    => $request->getPathInfo(),
             'ip'      => $request->ip(),
             'user_id' => $userId,
-            'query'   => $request->query(),
-            'payload' => $request->except(['password', 'password_confirmation']),
         ]);
 
         return $next($request);
