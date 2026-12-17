@@ -10,6 +10,8 @@ use App\Models\TournamentMatch;
 use App\Models\User;
 use App\Notifications\TournamentCancelledNotification;
 use App\Notifications\TournamentJoinedNotification;
+use App\Notifications\TournamentUpdatedNotification;
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -170,7 +172,9 @@ class TournamentController extends Controller
                         'ends_at' => $tournament->ends_at->format('Y-m-d H:i:s'),
                         'registration_deadline' => $tournament->registration_deadline->format('Y-m-d H:i:s'),
                         'max_participants' => $tournament->max_participants,
-                        'current_participants' => $tournament->current_participants_count,
+                        'current_participants' => $tournament->participants->count(),
+                        'other_participants_count' => $this->otherParticipantCount($tournament),
+                        'participants' => $this->participantRows($tournament),
                         'entry_fee' => $tournament->entry_fee,
                         'prize_pool' => $tournament->prize_pool,
                         'prize_description' => $tournament->prize_description,
@@ -189,7 +193,7 @@ class TournamentController extends Controller
                             'is_registered' => $tournament->participants()->where('user_id', $user->id)->exists(),
                             'is_waiting' => $tournament->participants()->where('user_id', $user->id)->where('is_waiting', true)->exists(),
                             'can_register' => $tournament->registration_enabled && ! $tournament->is_full && $tournament->registration_deadline > now(),
-                            'can_edit' => $tournament->organiser_id === $user->id,
+                            'can_edit' => $this->organiserCanEdit($tournament, $user),
                         ],
                         'created_at' => $tournament->created_at->format('Y-m-d H:i:s'),
                         'updated_at' => $tournament->updated_at->format('Y-m-d H:i:s'),
@@ -267,11 +271,13 @@ class TournamentController extends Controller
                     'registration_deadline' => $tournament->registration_deadline->format('Y-m-d H:i:s'),
                     'max_participants' => $tournament->max_participants,
                     'min_participants' => $tournament->min_participants,
-                    'current_participants' => $tournament->current_participants_count,
+                    'current_participants' => $tournament->participants->count(),
+                    'other_participants_count' => $this->otherParticipantCount($tournament),
                     'waiting_list_count' => $tournament->waiting_list_count,
                     'user_participation' => [
                         'is_registered' => $tournament->participants()->where('user_id', $request->user()->id)->exists(),
                         'can_register' => $tournament->canAcceptRegistration() && ! $tournament->is_full,
+                        'can_edit' => $this->organiserCanEdit($tournament, $request->user()),
                     ],
                     'entry_fee' => $tournament->entry_fee,
                     'prize_pool' => $tournament->prize_pool,
@@ -290,16 +296,7 @@ class TournamentController extends Controller
                     'is_full' => $tournament->is_full,
                     'deadline_text' => $tournament->deadline_text,
                     'days_until_deadline' => $tournament->days_until_deadline,
-                    'participants' => $tournament->participants->map(function ($participant) {
-                        return [
-                            'id' => $participant->id,
-                            'name' => $participant->full_name,
-                            'avatar' => $participant->profile_picture,
-                            'registration_date' => $participant->pivot->registration_date,
-                            'payment_status' => $participant->pivot->payment_status,
-                            'is_waiting' => $participant->pivot->is_waiting,
-                        ];
-                    }),
+                    'participants' => $this->participantRows($tournament),
                     'matches' => $tournament->matches->map(function ($match) {
                         return [
                             'id' => $match->id,
@@ -512,6 +509,7 @@ class TournamentController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'This tournament has other participants. Cancel it instead of deleting it.',
+                'data' => $this->participantSummary($tournament),
             ], 409);
         }
 
@@ -559,6 +557,88 @@ class TournamentController extends Controller
                 ];
             })->values(),
         ]);
+    }
+
+    /**
+     * @return array{participants: \Illuminate\Support\Collection, current_participants: int, other_participants_count: int}
+     */
+    private function participantSummary(Tournament $tournament): array
+    {
+        $rows = $this->participantRows($tournament);
+
+        return [
+            'participants' => $rows,
+            'current_participants' => $rows->count(),
+            'other_participants_count' => $rows->where('id', '!=', $tournament->organiser_id)->count(),
+        ];
+    }
+
+    private function participantRows(Tournament $tournament): \Illuminate\Support\Collection
+    {
+        $tournament->loadMissing('participants');
+
+        return $tournament->participants->map(function ($participant) {
+            return [
+                'id' => $participant->id,
+                'name' => $participant->full_name,
+                'avatar' => $participant->profile_picture,
+                'is_waiting' => (bool) $participant->pivot->is_waiting,
+            ];
+        })->values();
+    }
+
+    private function otherParticipantCount(Tournament $tournament): int
+    {
+        return $this->participantRows($tournament)
+            ->where('id', '!=', $tournament->organiser_id)
+            ->count();
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     * @return array<int, string>
+     */
+    private function materialChanges(Tournament $tournament, array $validated): array
+    {
+        $fields = [
+            'name' => 'name',
+            'location' => 'location',
+            'address' => 'address',
+            'starts_at' => 'start time',
+            'ends_at' => 'end time',
+            'registration_deadline' => 'registration deadline',
+            'entry_fee' => 'entry fee',
+            'max_participants' => 'capacity',
+            'skill_level' => 'skill level',
+            'format' => 'format',
+        ];
+        $changes = [];
+
+        foreach ($fields as $field => $label) {
+            if (! array_key_exists($field, $validated)) {
+                continue;
+            }
+
+            $previous = $tournament->getAttribute($field);
+            $next = $validated[$field];
+            if ($previous instanceof \DateTimeInterface) {
+                $previous = $previous->format('Y-m-d H:i');
+                $next = Carbon::parse($next)->format('Y-m-d H:i');
+            }
+
+            if ((string) $previous !== (string) $next) {
+                $changes[] = $label;
+            }
+        }
+
+        return $changes;
+    }
+
+    private function organiserCanEdit(Tournament $tournament, ?User $user): bool
+    {
+        return $user !== null
+            && $tournament->organiser_id === $user->id
+            && ! in_array($tournament->status, ['cancelled', 'completed', 'rejected'], true);
     }
 
     private function canManageTournament(Tournament $tournament, ?User $user): bool
@@ -865,7 +945,6 @@ class TournamentController extends Controller
     public function update(Request $request, Tournament $tournament): JsonResponse
     {
         try {
-            // Check if user is the organiser
             if ($request->user()->id !== $tournament->organiser_id) {
                 return response()->json([
                     'success' => false,
@@ -873,21 +952,21 @@ class TournamentController extends Controller
                 ], 403);
             }
 
-            // Only allow updates if tournament is in draft status
-            if ($tournament->status !== 'draft') {
+            if (! $this->organiserCanEdit($tournament, $request->user())) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Tournament cannot be updated in its current status',
                 ], 403);
             }
 
-            $validated = $request->validate([
+            $payload = $this->tournamentPayload($request);
+            $validated = validator($payload, [
                 'name' => 'required|string|max:255',
                 'description' => 'required|string',
                 'game_type_id' => 'required|integer|exists:game_types,id',
                 'location' => 'required|string|max:255',
                 'address' => 'required|string',
-                'starts_at' => 'required|date|after:today',
+                'starts_at' => 'required|date',
                 'ends_at' => 'required|date|after:starts_at',
                 'registration_deadline' => 'required|date|before:starts_at',
                 'max_participants' => 'required|integer|min:1',
@@ -897,9 +976,43 @@ class TournamentController extends Controller
                 'skill_level' => 'required|integer|min:1|max:4',
                 'rules' => 'nullable|string',
                 'format' => 'nullable|string',
-            ]);
+            ])->validate();
 
+            $registeredCount = $tournament->participants()->wherePivot('is_waiting', false)->count();
+            $errors = [];
+
+            if ($validated['max_participants'] < $registeredCount) {
+                $errors['max_participants'] = ['Capacity cannot be lower than the number of confirmed registrations.'];
+            }
+
+            if ($registeredCount > 0 && (int) $validated['game_type_id'] !== (int) $tournament->game_type_id) {
+                $errors['game_type_id'] = ['The sport cannot be changed after other players have registered.'];
+            }
+
+            if ($registeredCount > 0 && (float) $validated['entry_fee'] > (float) $tournament->entry_fee) {
+                $errors['entry_fee'] = ['The entry fee cannot be raised after other players have registered.'];
+            }
+
+            $newStart = Carbon::parse($validated['starts_at']);
+            if (! $newStart->equalTo($tournament->starts_at) && $newStart->lte(now())) {
+                $errors['starts_at'] = ['The start time must stay in the future when it is changed.'];
+            }
+
+            if ($errors !== []) {
+                throw ValidationException::withMessages($errors);
+            }
+
+            $changes = $this->materialChanges($tournament, $validated);
             $tournament->update($validated);
+
+            if ($tournament->status !== 'draft' && $changes !== []) {
+                $recipients = $tournament->participants()
+                    ->where('users.id', '!=', $tournament->organiser_id)
+                    ->get();
+                if ($recipients->isNotEmpty()) {
+                    Notification::send($recipients, new TournamentUpdatedNotification($tournament, $changes));
+                }
+            }
 
             // Load relationships for response
             $tournament->load(['gameType', 'organiser', 'participants']);
@@ -1090,14 +1203,14 @@ class TournamentController extends Controller
                 'registration_date' => $userParticipation->pivot->registration_date,
                 'payment_status' => $userParticipation->pivot->payment_status,
                 'can_register' => $tournament->registration_enabled && ! $tournament->is_full,
-                'can_edit' => $user->id === $tournament->organiser_id && $tournament->status === 'draft',
+                'can_edit' => $this->organiserCanEdit($tournament, $user),
             ] : [
                 'is_registered' => false,
                 'is_waiting' => false,
                 'registration_date' => null,
                 'payment_status' => null,
                 'can_register' => $tournament->registration_enabled && ! $tournament->is_full,
-                'can_edit' => $user->id === $tournament->organiser_id && $tournament->status === 'draft',
+                'can_edit' => $this->organiserCanEdit($tournament, $user),
             ],
             'participants' => $tournament->participants->map(function ($participant) {
                 return [

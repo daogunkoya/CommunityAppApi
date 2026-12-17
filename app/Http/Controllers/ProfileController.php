@@ -332,12 +332,11 @@ class ProfileController extends Controller
             /** @var \App\Models\User $user */
             $user = $request->user();
 
-            // Delete profile picture
             if ($user->profile_picture && ! str_starts_with($user->profile_picture, 'http')) {
                 Storage::disk('public')->delete($user->profile_picture);
             }
 
-            // Delete user
+            $user->revokeAllAccessTokens();
             $user->delete();
 
             return response()->json([

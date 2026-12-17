@@ -54,6 +54,16 @@ class AuthController extends Controller
         ]);
     }
 
+    public function logoutOthers(Request $request)
+    {
+        $request->user()->revokeOtherAccessTokens();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Signed out of other devices',
+        ]);
+    }
+
     /**
      * Get current authenticated user
      */

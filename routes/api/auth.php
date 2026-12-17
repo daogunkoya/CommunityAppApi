@@ -122,6 +122,7 @@ Route::middleware([CorsMiddleware::class])->group(function () {
 // registration token can be discarded. Profile reads require a verified email.
 Route::middleware('auth:api')->group(function () {
     Route::post('/logout', [\App\Http\Controllers\Auth\AuthController::class, 'logout']);
+    Route::post('/logout/others', [\App\Http\Controllers\Auth\AuthController::class, 'logoutOthers']);
     Route::post('/logout/all', [\App\Http\Controllers\Auth\AuthController::class, 'logoutAll']);
 
     Route::middleware('verified.api')->group(function () {

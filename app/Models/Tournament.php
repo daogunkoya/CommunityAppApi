@@ -128,7 +128,7 @@ class Tournament extends Model
 
     public function getCurrentParticipantsCountAttribute(): int
     {
-        return $this->participants()->where('is_waiting', false)->count();
+        return $this->participants()->wherePivot('is_waiting', false)->count();
     }
 
     public function canAcceptRegistration(): bool
@@ -141,7 +141,7 @@ class Tournament extends Model
 
     public function getWaitingListCountAttribute(): int
     {
-        return $this->participants()->where('is_waiting', true)->count();
+        return $this->participants()->wherePivot('is_waiting', true)->count();
     }
 
     public function getIsFullAttribute(): bool

@@ -9,6 +9,7 @@ use App\Models\Report;
 use App\Models\Tournament;
 use App\Models\User;
 use App\Notifications\TournamentCancelledNotification;
+use App\Notifications\TournamentUpdatedNotification;
 use App\Services\Auth\Providers\GoogleAuthAdapter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
@@ -334,9 +335,13 @@ class QaReportDefectsTest extends TestCase
             ->postJson("/api/tournaments/{$published->id}/cancel", ['reason' => 'No'])
             ->assertForbidden();
 
-        $this->actingAs($organiser, 'api')
-            ->deleteJson("/api/tournaments/{$published->id}")
-            ->assertStatus(409);
+        $blocked = $this->actingAs($organiser, 'api')
+            ->deleteJson("/api/tournaments/{$published->id}");
+        $blocked->assertStatus(409);
+        $blocked->assertJsonPath('data.current_participants', 1);
+        $blocked->assertJsonPath('data.other_participants_count', 1);
+        $blocked->assertJsonPath('data.participants.0.id', $player->id);
+        $this->assertCount(1, $blocked->json('data.participants'));
 
         $this->actingAs($organiser, 'api')
             ->postJson("/api/tournaments/{$published->id}/cancel", ['reason' => 'Weather'])
@@ -404,6 +409,138 @@ class QaReportDefectsTest extends TestCase
         $this->assertFalse(
             $user->tokens()->where('revoked', false)->exists()
         );
+    }
+
+    public function test_logout_others_keeps_the_current_token(): void
+    {
+        $user = User::factory()->create();
+        $phone = $user->createToken('phone');
+        $laptop = $user->createToken('tablet');
+
+        $this->postJson('/api/logout/others')->assertUnauthorized();
+
+        $this->withToken($phone->accessToken)
+            ->postJson('/api/logout/others')
+            ->assertOk()
+            ->assertJsonPath('message', 'Signed out of other devices');
+
+        $this->assertFalse((bool) $user->tokens()->where('name', 'phone')->first()->revoked);
+        $this->assertTrue((bool) $user->tokens()->where('name', 'tablet')->first()->revoked);
+
+        $this->app['auth']->forgetGuards();
+        $this->withToken($phone->accessToken)->getJson('/api/me')->assertOk();
+    }
+
+    public function test_organiser_can_edit_a_published_tournament_without_shrinking_capacity(): void
+    {
+        $organiser = User::factory()->create();
+        $player = User::factory()->create();
+        $type = GameType::factory()->create(['name' => 'Tennis']);
+        $otherType = GameType::factory()->create(['name' => 'Football']);
+        $tournament = Tournament::factory()->create([
+            'game_type_id' => $type->id,
+            'organiser_id' => $organiser->id,
+            'status' => 'open',
+            'name' => 'Open Cup',
+            'description' => 'Weekend event',
+            'location' => 'Park',
+            'address' => '1 Court',
+            'starts_at' => now()->addWeek(),
+            'ends_at' => now()->addWeeks(2),
+            'registration_deadline' => now()->addDays(3),
+            'max_participants' => 16,
+            'entry_fee' => 10,
+            'prize_pool' => 100,
+            'skill_level' => 2,
+        ]);
+        $tournament->participants()->attach($player->id, [
+            'registration_date' => now(),
+            'payment_status' => 'pending',
+            'is_waiting' => false,
+        ]);
+        $tournament->participants()->attach(User::factory()->create()->id, [
+            'registration_date' => now(),
+            'payment_status' => 'pending',
+            'is_waiting' => false,
+        ]);
+
+        $payload = [
+            'name' => 'Open Cup Revised',
+            'description' => 'Weekend event',
+            'game_type_id' => $type->id,
+            'location' => 'Park',
+            'address' => '1 Court',
+            'starts_at' => $tournament->starts_at->toDateTimeString(),
+            'ends_at' => $tournament->ends_at->toDateTimeString(),
+            'registration_deadline' => $tournament->registration_deadline->toDateTimeString(),
+            'max_participants' => 16,
+            'entry_fee' => 10,
+            'prize_pool' => 100,
+            'skill_level' => 2,
+        ];
+
+        $this->actingAs($organiser, 'api')
+            ->getJson("/api/tournaments/{$tournament->id}")
+            ->assertOk()
+            ->assertJsonPath('data.user_participation.can_edit', true);
+
+        Notification::fake();
+
+        $this->actingAs($organiser, 'api')
+            ->putJson("/api/tournaments/{$tournament->id}", $payload)
+            ->assertOk()
+            ->assertJsonPath('data.name', 'Open Cup Revised')
+            ->assertJsonPath('data.user_participation.can_edit', true);
+
+        Notification::assertSentTo($player, TournamentUpdatedNotification::class);
+
+        $this->actingAs($organiser, 'api')
+            ->putJson("/api/tournaments/{$tournament->id}", array_merge($payload, [
+                'max_participants' => 1,
+            ]))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['max_participants']);
+
+        $this->actingAs($organiser, 'api')
+            ->putJson("/api/tournaments/{$tournament->id}", array_merge($payload, [
+                'game_type_id' => $otherType->id,
+            ]))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['game_type_id']);
+
+        $tournament->update(['status' => 'cancelled']);
+
+        $this->actingAs($organiser, 'api')
+            ->putJson("/api/tournaments/{$tournament->id}", $payload)
+            ->assertForbidden();
+    }
+
+    public function test_deleting_an_account_revokes_its_tokens(): void
+    {
+        $user = User::factory()->create();
+        $user->createToken('phone');
+        $user->createToken('laptop');
+
+        $this->actingAs($user, 'api')->deleteJson('/api/profile')->assertOk();
+
+        $this->assertFalse(
+            \Laravel\Passport\Passport::token()->where('user_id', $user->id)->where('revoked', false)->exists()
+        );
+        $this->assertDatabaseMissing('users', ['id' => $user->id]);
+    }
+
+    public function test_cors_allows_the_web_app_and_mobile_clients_only(): void
+    {
+        $this->get('/api/game-types', ['Origin' => 'https://www.matchgrinder.com'])
+            ->assertOk()
+            ->assertHeader('Access-Control-Allow-Origin', 'https://www.matchgrinder.com');
+
+        $blocked = $this->get('/api/game-types', ['Origin' => 'https://evil.example']);
+        $blocked->assertOk();
+        $this->assertFalse($blocked->headers->has('Access-Control-Allow-Origin'));
+
+        $this->get('/api/game-types')
+            ->assertHeader('Access-Control-Allow-Origin', '*');
     }
 
     public function test_password_change_disable_and_delete_end_sessions(): void
