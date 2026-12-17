@@ -2,12 +2,14 @@
 
 namespace Tests\Feature;
 
+use App\Models\Conversation;
 use App\Models\Discussion;
 use App\Models\GameEvent;
 use App\Models\GameType;
 use App\Models\Report;
 use App\Models\Tournament;
 use App\Models\User;
+use App\Notifications\EmailVerificationNotification;
 use App\Notifications\TournamentCancelledNotification;
 use App\Notifications\TournamentUpdatedNotification;
 use App\Services\Auth\Providers\GoogleAuthAdapter;
@@ -207,16 +209,19 @@ class QaReportDefectsTest extends TestCase
             'authProvider' => 'email',
         ]);
 
-        $response->assertCreated();
+        $response->assertCreated()
+            ->assertJsonPath('data.requires_verification', true);
         $this->assertNull($response->json('data.token'));
 
-        $user = User::where('email', 'unverified@example.com')->firstOrFail();
-        $token = $user->createToken('registration')->accessToken;
+        $this->postJson('/api/login', [
+            'email' => 'unverified@example.com',
+            'password' => 'password123',
+        ])->assertStatus(403);
 
-        $this->withToken($token)
-            ->getJson('/api/events')
-            ->assertStatus(403)
-            ->assertJsonPath('message', 'Your email address is not verified.');
+        $user = User::where('email', 'unverified@example.com')->firstOrFail();
+        $token = $user->createToken('already-signed-in')->accessToken;
+
+        $this->withToken($token)->getJson('/api/events')->assertOk();
     }
 
     public function test_conversation_validation_is_422(): void
@@ -614,6 +619,7 @@ class QaReportDefectsTest extends TestCase
                     'aud' => 'test-client-id',
                     'sub' => 'google-sub-9',
                     'email' => 'google.sign.in@example.com',
+                    'email_verified' => true,
                 ], 200),
         ]);
         $payload = base64_encode(json_encode([
@@ -668,6 +674,7 @@ class QaReportDefectsTest extends TestCase
                 'given_name' => 'Callback',
                 'family_name' => 'User',
                 'picture' => 'https://example.com/callback.png',
+                'verified_email' => true,
             ], 200),
         ]);
         $this->postJson('/api/auth/google/callback', [
@@ -698,5 +705,180 @@ class QaReportDefectsTest extends TestCase
             ->getJson('/api/me')
             ->assertOk()
             ->assertJsonPath('data.user.id', $callbackUser->id);
+    }
+
+    public function test_google_sign_in_verifies_a_linked_unverified_account(): void
+    {
+        config([
+            'services.google.client_id' => 'test-client-id',
+            'services.google.client_secret' => 'test-client-secret',
+            'services.google.ios_client_id' => null,
+            'services.google.android_client_id' => null,
+            'app.accept_demo_auth_tokens' => false,
+        ]);
+
+        $existing = User::factory()->unverified()->create([
+            'email' => 'link.me@example.com',
+            'auth_provider' => 'email',
+        ]);
+
+        Http::fake([
+            'https://oauth2.googleapis.com/tokeninfo*' => Http::response([
+                'aud' => 'test-client-id',
+                'sub' => 'google-link-1',
+                'email' => 'link.me@example.com',
+                'email_verified' => 'true',
+            ], 200),
+        ]);
+        $payload = base64_encode(json_encode([
+            'sub' => 'google-link-1',
+            'email' => 'link.me@example.com',
+            'email_verified' => true,
+            'given_name' => 'Link',
+            'family_name' => 'User',
+        ]));
+        $linked = (new GoogleAuthAdapter)->authenticate([
+            'access_token' => 'header.'.$payload.'.signature',
+            'provider_id' => 'google-link-1',
+        ]);
+
+        $this->assertTrue($linked->isSuccessful(), (string) $linked->getError());
+        $this->assertNotNull($existing->fresh()->email_verified_at);
+        $this->withToken($linked->getToken())->getJson('/api/events')->assertOk();
+
+        $unconfirmed = User::factory()->unverified()->create(['email' => 'no.confirm@example.com']);
+        Http::fake([
+            'https://oauth2.googleapis.com/token' => Http::response([
+                'access_token' => 'google-access-token',
+                'token_type' => 'Bearer',
+            ], 200),
+            'https://www.googleapis.com/oauth2/v2/userinfo' => Http::response([
+                'id' => 'google-unconfirmed',
+                'email' => 'no.confirm@example.com',
+                'given_name' => 'No',
+                'family_name' => 'Confirm',
+                'verified_email' => false,
+            ], 200),
+        ]);
+        $this->postJson('/api/auth/google/callback', [
+            'code' => 'unconfirmed-code',
+            'redirect_uri' => 'https://matchgrinder.com/auth/google/callback',
+        ])->assertStatus(403);
+        $this->assertNull($unconfirmed->fresh()->email_verified_at);
+    }
+
+    public function test_home_hides_other_users_private_fields(): void
+    {
+        $viewer = User::factory()->create();
+        $author = User::factory()->create([
+            'email' => 'author@example.com',
+            'phone' => '07000000000',
+            'gender' => 'female',
+            'date_of_birth' => '1991-02-02',
+        ]);
+        Discussion::factory()->create([
+            'user_id' => $author->id,
+            'title' => 'Court',
+            'body' => 'Booked',
+        ]);
+
+        $response = $this->actingAs($viewer, 'api')->getJson('/api/home');
+        $response->assertOk();
+        $body = $response->getContent();
+        $this->assertStringNotContainsString('author@example.com', $body);
+        $this->assertStringNotContainsString('07000000000', $body);
+        $this->assertStringNotContainsString('1991-02-02', $body);
+        $this->assertSame($author->id, $response->json('data.discussions.0.author.id'));
+        $this->assertArrayNotHasKey('email', $response->json('data.discussions.0.author'));
+        $this->assertArrayNotHasKey('gender', $response->json('data.discussions.0.author'));
+    }
+
+    public function test_coordinate_strings_and_radius_do_not_error(): void
+    {
+        $viewer = User::factory()->create([
+            'latitude' => '51.50740000',
+            'longitude' => '-0.12780000',
+        ]);
+        $event = GameEvent::factory()->create([
+            'organiser_id' => User::factory()->create()->id,
+            'starts_at' => now()->addDay(),
+            'latitude' => '51.51000000',
+            'longitude' => '-0.12000000',
+        ]);
+
+        $this->actingAs($viewer, 'api')->getJson('/api/events')->assertOk();
+        $this->actingAs($viewer, 'api')->getJson("/api/events/{$event->id}")->assertOk();
+        $this->actingAs($viewer, 'api')->getJson('/api/location/nearby-users?radius=5')->assertOk();
+        $this->actingAs($viewer, 'api')->getJson('/api/location/nearby-events?radius=5')->assertOk();
+    }
+
+    public function test_tournament_delete_removes_only_its_own_chat(): void
+    {
+        $organiser = User::factory()->create();
+        $tournament = Tournament::factory()->create([
+            'organiser_id' => $organiser->id,
+            'status' => 'draft',
+            'name' => 'Draft Cup',
+        ]);
+        $ownChat = Conversation::create([
+            'type' => 'group',
+            'name' => 'Draft Cup - Tournament Chat',
+            'context_id' => $tournament->id,
+        ]);
+        $otherChat = Conversation::create([
+            'type' => 'group',
+            'name' => 'Friends planning',
+            'context_id' => $tournament->id,
+        ]);
+
+        $this->actingAs($organiser, 'api')
+            ->deleteJson("/api/tournaments/{$tournament->id}")
+            ->assertOk();
+
+        $this->assertDatabaseMissing('conversations', ['id' => $ownChat->id]);
+        $this->assertDatabaseHas('conversations', ['id' => $otherChat->id]);
+    }
+
+    public function test_cancelled_tournament_returns_its_reason(): void
+    {
+        $user = User::factory()->create();
+        $tournament = Tournament::factory()->create([
+            'organiser_id' => $user->id,
+            'status' => 'cancelled',
+            'cancellation_reason' => 'Weather',
+            'cancelled_at' => now(),
+        ]);
+
+        $this->actingAs($user, 'api')
+            ->getJson("/api/tournaments/{$tournament->id}")
+            ->assertOk()
+            ->assertJsonPath('data.cancellation_reason', 'Weather');
+    }
+
+    public function test_email_change_sends_a_verification_email_without_ending_the_session(): void
+    {
+        Notification::fake();
+        $user = User::factory()->create(['email' => 'old@example.com']);
+        $token = $user->createToken('phone');
+
+        $this->withToken($token->accessToken)->postJson('/api/profile', [
+            'email' => 'new@example.com',
+        ])->assertOk();
+
+        $this->assertNull($user->fresh()->email_verified_at);
+        Notification::assertSentTo($user, EmailVerificationNotification::class);
+
+        $this->app['auth']->forgetGuards();
+        $this->withToken($token->accessToken)->getJson('/api/me')->assertOk();
+    }
+
+    public function test_migration_down_keeps_columns_it_did_not_add(): void
+    {
+        $this->assertTrue(\Illuminate\Support\Facades\Schema::hasColumn('discussions', 'game_event_id'));
+
+        $migration = require database_path('migrations/2026_12_17_120000_add_columns_for_api_defect_fixes.php');
+        $migration->down();
+
+        $this->assertTrue(\Illuminate\Support\Facades\Schema::hasColumn('discussions', 'game_event_id'));
     }
 }

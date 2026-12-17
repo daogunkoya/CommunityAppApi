@@ -7,7 +7,7 @@ use App\Http\Controllers\User\UserController;
 use Illuminate\Support\Facades\Route;
 
 // User management routes (protected)
-Route::middleware(['auth:api', 'verified.api'])->group(function () {
+Route::middleware('auth:api')->group(function () {
     // User operations
     Route::get('/users', [UserController::class, 'index']);
     Route::post('/user/online', [UserController::class, 'markOnline']);

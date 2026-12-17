@@ -23,16 +23,16 @@ class EventResource extends JsonResource
         $distance = null;
         if ($user && $user->latitude && $user->longitude && $this->latitude && $this->longitude) {
             $distance = $this->calculateDistance(
-                $user->latitude,
-                $user->longitude,
-                $this->latitude,
-                $this->longitude
+                (float) $user->latitude,
+                (float) $user->longitude,
+                (float) $this->latitude,
+                (float) $this->longitude
             );
         }
 
         // If distance was passed via additional data (e.g. from a query calculation), use it
         if (isset($this->distance)) {
-            $distance = $this->distance;
+            $distance = (float) $this->distance;
         }
 
         return [

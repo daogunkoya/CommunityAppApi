@@ -9,4 +9,4 @@ Route::get('/games', [SportController::class, 'games']);
 Route::get('/sport-stats', [SportController::class, 'stats']);
 
 // User-specific sport statistics (authenticated)
-Route::middleware(['auth:api', 'verified.api'])->get('/sport-stats/user-interests', [SportController::class, 'userSportStats']);
+Route::middleware('auth:api')->get('/sport-stats/user-interests', [SportController::class, 'userSportStats']);

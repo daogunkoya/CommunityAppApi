@@ -137,13 +137,17 @@ class ProfileController extends Controller
             // Update user
             $user->update($validated);
 
-            // If email was changed, mark as unverified and send verification email
+            // The current session stays valid. The next login requires the new address
+            // to be verified, so people already in the app are not locked out mid-session.
             if ($emailChanged) {
                 $user->email_verified_at = null;
                 $user->save();
 
-                // Send verification email (you can implement this later)
-                // $user->sendEmailVerificationNotification();
+                try {
+                    $user->sendEmailVerificationNotification();
+                } catch (\Throwable $e) {
+                    Log::error('Email change verification send failed: '.$e->getMessage());
+                }
             }
 
             // Refresh the user model to get the updated data

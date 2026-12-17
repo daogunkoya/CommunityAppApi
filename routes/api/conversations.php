@@ -4,7 +4,7 @@ use App\Http\Controllers\ConversationController;
 use Illuminate\Support\Facades\Route;
 
 // Messaging routes (protected)
-Route::middleware(['auth:api', 'verified.api'])->prefix('conversations')->group(function () {
+Route::middleware('auth:api')->prefix('conversations')->group(function () {
     Route::get('/', [ConversationController::class, 'index']);
     Route::post('/', [ConversationController::class, 'store']);
     Route::get('/{conversation}', [ConversationController::class, 'show']);

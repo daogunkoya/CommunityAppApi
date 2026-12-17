@@ -285,6 +285,8 @@ class TournamentController extends Controller
                     'skill_level' => $tournament->skill_level,
                     'skill_level_label' => $tournament->skill_level_label,
                     'status' => $tournament->status,
+                    'cancellation_reason' => $tournament->cancellation_reason,
+                    'cancelled_at' => $tournament->cancelled_at?->format('Y-m-d H:i:s'),
                     'status_color' => $tournament->status_color,
                     'is_featured' => $tournament->is_featured,
                     'rules' => $tournament->rules,
@@ -476,7 +478,11 @@ class TournamentController extends Controller
             ->get();
 
         if ($recipients->isNotEmpty()) {
-            Notification::send($recipients, new TournamentCancelledNotification($tournament, $reason));
+            try {
+                Notification::send($recipients, new TournamentCancelledNotification($tournament, $reason));
+            } catch (\Throwable $e) {
+                Log::error('Tournament cancel notification failed: '.$e->getMessage());
+            }
         }
 
         return response()->json([
@@ -515,8 +521,9 @@ class TournamentController extends Controller
 
         DB::transaction(function () use ($tournament) {
             \App\Models\Conversation::query()
-                ->whereIn('type', ['group', 'tournament'])
                 ->where('context_id', $tournament->id)
+                ->where('type', 'group')
+                ->where('name', 'like', '% - Tournament Chat')
                 ->delete();
 
             $tournament->delete();
@@ -1010,7 +1017,11 @@ class TournamentController extends Controller
                     ->where('users.id', '!=', $tournament->organiser_id)
                     ->get();
                 if ($recipients->isNotEmpty()) {
-                    Notification::send($recipients, new TournamentUpdatedNotification($tournament, $changes));
+                    try {
+                        Notification::send($recipients, new TournamentUpdatedNotification($tournament, $changes));
+                    } catch (\Throwable $e) {
+                        Log::error('Tournament update notification failed: '.$e->getMessage());
+                    }
                 }
             }
 

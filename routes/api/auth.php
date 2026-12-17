@@ -118,15 +118,13 @@ Route::middleware([CorsMiddleware::class])->group(function () {
     })();
 });
 
-// Protected auth routes. Logout stays available before email verification so a
-// registration token can be discarded. Profile reads require a verified email.
+// Protected auth routes. Existing sessions stay usable when email_verified_at is
+// null so people who already signed in are not locked out. Login still refuses
+// an unverified email, and new email registration does not issue a token.
 Route::middleware('auth:api')->group(function () {
     Route::post('/logout', [\App\Http\Controllers\Auth\AuthController::class, 'logout']);
     Route::post('/logout/others', [\App\Http\Controllers\Auth\AuthController::class, 'logoutOthers']);
     Route::post('/logout/all', [\App\Http\Controllers\Auth\AuthController::class, 'logoutAll']);
-
-    Route::middleware('verified.api')->group(function () {
-        Route::get('/me', [\App\Http\Controllers\Auth\AuthController::class, 'me']);
-        Route::get('/user', [\App\Http\Controllers\Auth\AuthController::class, 'me']);
-    });
+    Route::get('/me', [\App\Http\Controllers\Auth\AuthController::class, 'me']);
+    Route::get('/user', [\App\Http\Controllers\Auth\AuthController::class, 'me']);
 });

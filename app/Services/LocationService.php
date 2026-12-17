@@ -183,7 +183,7 @@ class LocationService
 
         return User::where('id', '!=', $user->id)
             ->where('is_active', true)
-            ->withinRadius($user->latitude, $user->longitude, $radiusKm)
+            ->withinRadius((float) $user->latitude, (float) $user->longitude, (float) $radiusKm)
             ->get();
     }
 
@@ -210,7 +210,7 @@ class LocationService
         }
 
         return GameEvent::where('starts_at', '>=', now())
-            ->withinRadius($user->latitude, $user->longitude, $radiusKm)
+            ->withinRadius((float) $user->latitude, (float) $user->longitude, (float) $radiusKm)
             ->with(['gameType', 'organiser'])
             ->orderBy('starts_at')
             ->get();

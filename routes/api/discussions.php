@@ -4,7 +4,7 @@ use App\Http\Controllers\DiscussionController;
 use Illuminate\Support\Facades\Route;
 
 // Discussions routes (protected)
-Route::middleware(['auth:api', 'verified.api'])->group(function () {
+Route::middleware('auth:api')->group(function () {
     Route::get('/discussions', [DiscussionController::class, 'index']);
     Route::post('/discussions', [DiscussionController::class, 'store']);
 

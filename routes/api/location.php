@@ -15,7 +15,7 @@ Route::prefix('address')->group(function () {
 });
 
 // Location-based features (protected)
-Route::middleware(['auth:api', 'verified.api'])->prefix('location')->group(function () {
+Route::middleware('auth:api')->prefix('location')->group(function () {
     Route::post('/update', [LocationController::class, 'updateLocation']);
     Route::post('/validate', [LocationController::class, 'validateAddress']);
     Route::get('/suggestions', [LocationController::class, 'getLocationSuggestions']);

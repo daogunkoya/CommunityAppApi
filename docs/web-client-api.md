@@ -21,6 +21,8 @@ These contracts cover the December 2026 API fixes. Paths are under `/api`.
 
 `POST /tournaments` accepts the API field names and the names the create form sends: `title` or `name`, `sport` (game type name or id) or `game_type_id`, `start_date` / `starts_at`, `end_date` / `ends_at`, `registrationDeadline` / `registration_deadline`, and `skill_level` as `1`–`4` or `beginner`, `intermediate`, `advanced`, `expert`. Invalid payloads return `422`.
 
+`POST /registration/register` for an email account returns `201` with `data.token` null and `data.requires_verification` true. No access token is issued until the address is verified. `POST /login` for that account returns `403` until then. An existing session is not rejected just because `email_verified_at` is null, so people who already signed in, including after an email change, are not locked out. Changing the profile email clears verification and sends a verification email; the next login requires that email.
+
 `GET /tournaments/{id}/matches` returns that tournament's matches. `GET /tournaments/{id}` still includes them.
 
 There is no separate refresh-token grant. `POST /auth/refresh` is not implemented. Access tokens are personal access tokens; sign in again when one expires.

@@ -5,7 +5,7 @@ use App\Http\Controllers\HomeController;
 use Illuminate\Support\Facades\Route;
 
 // Dashboard routes (protected)
-Route::middleware(['auth:api', 'verified.api'])->group(function () {
+Route::middleware('auth:api')->group(function () {
     Route::get('/home', HomeController::class);
 
     // MAIN UNIFIED DASHBOARD ENDPOINT - Use this for initial page load

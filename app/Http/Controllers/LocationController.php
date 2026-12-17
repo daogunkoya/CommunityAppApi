@@ -142,7 +142,7 @@ class LocationController extends Controller
         ]);
 
         $user = Auth::user();
-        $radius = $request->input('radius', 10);
+        $radius = (float) $request->input('radius', 10);
 
         $users = $this->locationService->getNearbyUsers($user, $radius);
 
@@ -182,7 +182,7 @@ class LocationController extends Controller
         ]);
 
         $user = Auth::user();
-        $radius = $request->input('radius', 10);
+        $radius = (float) $request->input('radius', 10);
 
         $events = $this->locationService->getNearbyGameEvents($user, $radius);
 
