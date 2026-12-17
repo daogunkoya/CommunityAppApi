@@ -1,14 +1,14 @@
 <?php
 
-use Illuminate\Support\Facades\Route;
-use App\Http\Controllers\Auth\UnifiedAuthController;
+use App\Http\Controllers\Auth\EmailVerificationController;
 use App\Http\Controllers\Auth\GoogleAuthController;
+use App\Http\Controllers\Auth\UnifiedAuthController;
 use App\Http\Controllers\AuthLoginController;
 use App\Http\Controllers\RegistrationController;
-use App\Http\Controllers\Auth\EmailVerificationController;
 use App\Http\Middleware\CorsMiddleware;
 use App\Models\User;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Route;
 
 // Apply CORS middleware to all auth routes
 Route::middleware([CorsMiddleware::class])->group(function () {
@@ -43,13 +43,13 @@ Route::middleware([CorsMiddleware::class])->group(function () {
             return;
         }
         Route::post('/auth/test-google', function () {
-            $adapter = new \App\Services\Auth\Providers\GoogleAuthAdapter();
+            $adapter = new \App\Services\Auth\Providers\GoogleAuthAdapter;
             $result = $adapter->verifyToken('demo_google_access_token_123');
 
             return response()->json([
                 'token' => 'demo_google_access_token_123',
                 'verify_result' => $result,
-                'timestamp' => now()->toISOString()
+                'timestamp' => now()->toISOString(),
             ]);
         });
         Route::post('/auth/mobile-test', function () {
@@ -57,7 +57,7 @@ Route::middleware([CorsMiddleware::class])->group(function () {
                 // Create or get a test user
                 $user = User::where('email', 'mobile@test.com')->first();
 
-                if (!$user) {
+                if (! $user) {
                     $user = User::create([
                         'first_name' => 'Mobile',
                         'last_name' => 'Test',
@@ -99,27 +99,33 @@ Route::middleware([CorsMiddleware::class])->group(function () {
                             'tokenType' => 'Bearer',
                             'expiresIn' => 60 * 24 * 30, // 30 days
                             'accessToken' => $token,
-                        ]
-                    ]
+                        ],
+                    ],
                 ]);
             } catch (\Exception $e) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Mobile authentication failed: ' . $e->getMessage()
+                    'message' => 'Mobile authentication failed: '.$e->getMessage(),
                 ], 500);
             }
         });
         Route::post('/auth/debug', function () {
             return response()->json([
                 'message' => 'Debug endpoint working',
-                'timestamp' => now()->toISOString()
+                'timestamp' => now()->toISOString(),
             ]);
         });
     })();
 });
 
-// Protected auth routes
+// Protected auth routes. Logout stays available before email verification so a
+// registration token can be discarded. Profile reads require a verified email.
 Route::middleware('auth:api')->group(function () {
     Route::post('/logout', [\App\Http\Controllers\Auth\AuthController::class, 'logout']);
-    Route::get('/me', [\App\Http\Controllers\Auth\AuthController::class, 'me']);
+    Route::post('/logout/all', [\App\Http\Controllers\Auth\AuthController::class, 'logoutAll']);
+
+    Route::middleware('verified.api')->group(function () {
+        Route::get('/me', [\App\Http\Controllers\Auth\AuthController::class, 'me']);
+        Route::get('/user', [\App\Http\Controllers\Auth\AuthController::class, 'me']);
+    });
 });

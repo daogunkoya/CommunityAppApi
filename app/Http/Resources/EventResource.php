@@ -4,10 +4,9 @@ declare(strict_types=1);
 
 namespace App\Http\Resources;
 
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
-use Carbon\Carbon;
-use App\Http\Resources\UserResource;
 
 class EventResource extends JsonResource
 {
@@ -38,7 +37,7 @@ class EventResource extends JsonResource
 
         return [
             'id' => $this->id,
-            'title' => ($this->gameType && $this->gameType->name) ? $this->gameType->name . ' Game' : 'Game Event',
+            'title' => $this->title ?: (($this->gameType && $this->gameType->name) ? $this->gameType->name.' Game' : 'Game Event'),
             'sport' => ($this->gameType && $this->gameType->name) ? $this->gameType->name : 'Unknown Sport',
             'location' => $this->location,
             'address' => $this->address,
@@ -62,11 +61,9 @@ class EventResource extends JsonResource
             'current_participants' => $this->participants()->count(),
             'waiting_list_enabled' => (bool) $this->waiting_list_enabled,
             'is_full' => (bool) ($this->max_participants && $this->participants()->count() >= $this->max_participants),
-            'organiser' => $this->whenLoaded('organiser', fn () => $this->organiser ? [
-                ...(new UserResource($this->organiser))->toArray($request),
-                'name' => $this->organiser->full_name,
-                'avatar' => $this->organiser->profile_picture,
-            ] : null),
+            'organiser' => $this->whenLoaded('organiser', fn () => $this->organiser
+                ? (new PublicUserResource($this->organiser))->toArray($request)
+                : null),
             'participants' => $this->whenLoaded('participants', function () {
                 return $this->participants->map(function ($participant) {
                     return [
@@ -80,8 +77,8 @@ class EventResource extends JsonResource
             'user_participation' => [
                 'is_participating' => (bool) ($user ? $this->participants()->where('user_id', $user->id)->exists() : false),
                 'is_waiting' => (bool) ($user ? $this->participants()->where('user_id', $user->id)->where('is_waiting', true)->exists() : false),
-                'can_join' => (bool) ($user && !$this->participants()->where('user_id', $user->id)->exists() &&
-                    (!$this->max_participants || $this->participants()->count() < $this->max_participants)),
+                'can_join' => (bool) ($user && ! $this->participants()->where('user_id', $user->id)->exists() &&
+                    (! $this->max_participants || $this->participants()->count() < $this->max_participants)),
             ],
             'created_at' => $this->created_at->format('Y-m-d H:i:s'),
             'updated_at' => $this->updated_at->format('Y-m-d H:i:s'),
@@ -117,9 +114,9 @@ class EventResource extends JsonResource
         if ($distance < 8) { // ~5 miles in km
             return '< 5 miles away';
         } elseif ($distance < 10) {
-            return round($miles, 1) . ' miles';
+            return round($miles, 1).' miles';
         } else {
-            return round($miles) . ' miles';
+            return round($miles).' miles';
         }
     }
 }

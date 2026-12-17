@@ -4,20 +4,19 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
-use App\Models\Discussion;
 use App\Models\Comment;
-use App\Models\Like;
-use App\Models\User;
-use App\Models\TypingIndicator;
+use App\Models\Discussion;
 use App\Models\GameType;
-use Illuminate\Http\Request;
+use App\Models\Like;
+use App\Models\TypingIndicator;
+use App\Models\User;
+use App\Services\ContentFilterService;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Validation\ValidationException;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
-use App\Services\ContentFilterService;
-use Carbon\Carbon;
+use Illuminate\Validation\ValidationException;
 
 class DiscussionController extends Controller
 {
@@ -60,32 +59,32 @@ class DiscussionController extends Controller
             // Apply search filter
             if (isset($validated['search'])) {
                 $query->where(function ($q) use ($validated) {
-                    $q->where('title', 'like', '%' . $validated['search'] . '%')
-                        ->orWhere('body', 'like', '%' . $validated['search'] . '%');
+                    $q->where('title', 'like', '%'.$validated['search'].'%')
+                        ->orWhere('body', 'like', '%'.$validated['search'].'%');
                 });
             }
 
             // Apply topic filter
             if (isset($validated['topic'])) {
                 $query->where(function ($q) use ($validated) {
-                    $q->where('title', 'like', '%' . $validated['topic'] . '%')
-                        ->orWhere('body', 'like', '%' . $validated['topic'] . '%');
+                    $q->where('title', 'like', '%'.$validated['topic'].'%')
+                        ->orWhere('body', 'like', '%'.$validated['topic'].'%');
                 });
             }
 
             // Apply user interest filtering (DEFAULT BEHAVIOR)
-            $shouldFilterByInterests = !isset($validated['filter_by_interests']) ||
+            $shouldFilterByInterests = ! isset($validated['filter_by_interests']) ||
                 (isset($validated['filter_by_interests']) &&
                     in_array($validated['filter_by_interests'], ['true', '1'], true));
 
             if ($shouldFilterByInterests) {
                 // Get user's sport interests
-                $userInterests = $user->gameInterests()->pluck('game_type_id')->toArray();
+                $userInterests = $user->gameInterests()->pluck('game_types.id')->toArray();
 
-                if (!empty($userInterests)) {
+                if (! empty($userInterests)) {
                     Log::info('Filtering discussions by user interests (DEFAULT):', [
                         'user_id' => $user->id,
-                        'interests' => $userInterests
+                        'interests' => $userInterests,
                     ]);
 
                     $query->whereIn('game_type_id', $userInterests);
@@ -144,7 +143,7 @@ class DiscussionController extends Controller
                 $query->where('created_at', '>=', $validated['date_from']);
             }
             if (isset($validated['date_to'])) {
-                $query->where('created_at', '<=', $validated['date_to'] . ' 23:59:59');
+                $query->where('created_at', '<=', $validated['date_to'].' 23:59:59');
             }
 
             // Apply sorting
@@ -168,7 +167,7 @@ class DiscussionController extends Controller
             // Get user interests for response metadata
             $userInterests = $user->gameInterests()->get();
             $interestNames = $userInterests->pluck('name')->toArray();
-            $hasInterests = !empty($userInterests);
+            $hasInterests = ! empty($userInterests);
 
             return response()->json([
                 'success' => true,
@@ -178,11 +177,11 @@ class DiscussionController extends Controller
                         'title' => $discussion->title,
                         'body' => $discussion->body,
                         'excerpt' => Str::limit($discussion->body, 150),
-                        'author' => [
+                        'author' => $discussion->user ? [
                             'id' => $discussion->user->id,
                             'name' => $discussion->user->full_name,
                             'avatar' => $discussion->user->profile_picture,
-                        ],
+                        ] : null,
                         'game_type' => $discussion->gameType ? [
                             'id' => $discussion->gameType->id,
                             'name' => $discussion->gameType->name,
@@ -216,8 +215,8 @@ class DiscussionController extends Controller
                         'has_interests' => $hasInterests,
                     ],
                     'message' => $hasInterests
-                        ? "Showing discussions for your interests: " . implode(', ', $interestNames)
-                        : "Showing all discussions. Set your sport interests for personalized content.",
+                        ? 'Showing discussions for your interests: '.implode(', ', $interestNames)
+                        : 'Showing all discussions. Set your sport interests for personalized content.',
                 ],
             ]);
 
@@ -228,7 +227,8 @@ class DiscussionController extends Controller
                 'errors' => $e->errors(),
             ], 422);
         } catch (\Exception $e) {
-            Log::error('Discussion index error: ' . $e->getMessage());
+            Log::error('Discussion index error: '.$e->getMessage());
+
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to fetch discussions',
@@ -273,11 +273,12 @@ class DiscussionController extends Controller
                         'name' => $discussion->user->full_name,
                     ],
                     'created_at' => $discussion->created_at->format('Y-m-d H:i:s'),
-                ]
+                ],
             ], 201);
 
         } catch (ValidationException $e) {
             DB::rollBack();
+
             return response()->json([
                 'success' => false,
                 'message' => 'Validation failed',
@@ -285,10 +286,11 @@ class DiscussionController extends Controller
             ], 422);
         } catch (\Exception $e) {
             DB::rollBack();
-            Log::error('Discussion store error: ' . $e->getMessage());
+            Log::error('Discussion store error: '.$e->getMessage());
+
             return response()->json([
                 'success' => false,
-                'message' => $e->getMessage() ?: 'Failed to create discussion',
+                'message' => 'Failed to create discussion',
             ], 500);
         }
     }
@@ -337,11 +339,12 @@ class DiscussionController extends Controller
                     'created_at' => $discussion->created_at->format('Y-m-d H:i:s'),
                     'created_at_relative' => $discussion->created_at->diffForHumans(),
                     'updated_at' => $discussion->updated_at->format('Y-m-d H:i:s'),
-                ]
+                ],
             ]);
 
         } catch (\Exception $e) {
-            Log::error('Discussion show error: ' . $e->getMessage());
+            Log::error('Discussion show error: '.$e->getMessage());
+
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to fetch discussion',
@@ -359,7 +362,7 @@ class DiscussionController extends Controller
             if ($discussion->user_id !== $request->user()->id) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Unauthorized - Only the author can update this discussion'
+                    'message' => 'Unauthorized - Only the author can update this discussion',
                 ], 403);
             }
 
@@ -377,7 +380,7 @@ class DiscussionController extends Controller
                     'id' => $discussion->id,
                     'title' => $discussion->title,
                     'body' => $discussion->body,
-                ]
+                ],
             ]);
 
         } catch (ValidationException $e) {
@@ -387,7 +390,8 @@ class DiscussionController extends Controller
                 'errors' => $e->errors(),
             ], 422);
         } catch (\Exception $e) {
-            Log::error('Discussion update error: ' . $e->getMessage());
+            Log::error('Discussion update error: '.$e->getMessage());
+
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to update discussion',
@@ -405,7 +409,7 @@ class DiscussionController extends Controller
             if ($discussion->user_id !== $request->user()->id) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Unauthorized - Only the author can delete this discussion'
+                    'message' => 'Unauthorized - Only the author can delete this discussion',
                 ], 403);
             }
 
@@ -413,11 +417,12 @@ class DiscussionController extends Controller
 
             return response()->json([
                 'success' => true,
-                'message' => 'Discussion deleted successfully'
+                'message' => 'Discussion deleted successfully',
             ]);
 
         } catch (\Exception $e) {
-            Log::error('Discussion destroy error: ' . $e->getMessage());
+            Log::error('Discussion destroy error: '.$e->getMessage());
+
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to delete discussion',
@@ -467,11 +472,12 @@ class DiscussionController extends Controller
                     ],
                     'created_at' => $comment->created_at->format('Y-m-d H:i:s'),
                     'created_at_relative' => $comment->created_at->diffForHumans(),
-                ]
+                ],
             ], 201);
 
         } catch (ValidationException $e) {
             DB::rollBack();
+
             return response()->json([
                 'success' => false,
                 'message' => 'Validation failed',
@@ -479,7 +485,8 @@ class DiscussionController extends Controller
             ], 422);
         } catch (\Exception $e) {
             DB::rollBack();
-            Log::error('Comment store error: ' . $e->getMessage());
+            Log::error('Comment store error: '.$e->getMessage());
+
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to add comment',
@@ -516,7 +523,8 @@ class DiscussionController extends Controller
             ]);
 
         } catch (\Exception $e) {
-            Log::error('Comments show error: ' . $e->getMessage());
+            Log::error('Comments show error: '.$e->getMessage());
+
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to fetch comments',
@@ -536,7 +544,7 @@ class DiscussionController extends Controller
             if ($discussion->likes()->where('user_id', $user->id)->exists()) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Already liked this discussion'
+                    'message' => 'Already liked this discussion',
                 ], 400);
             }
 
@@ -546,11 +554,12 @@ class DiscussionController extends Controller
 
             return response()->json([
                 'success' => true,
-                'message' => 'Discussion liked successfully'
+                'message' => 'Discussion liked successfully',
             ]);
 
         } catch (\Exception $e) {
-            Log::error('Discussion like error: ' . $e->getMessage());
+            Log::error('Discussion like error: '.$e->getMessage());
+
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to like discussion',
@@ -567,10 +576,10 @@ class DiscussionController extends Controller
             $user = $request->user();
 
             // Check if liked
-            if (!$discussion->likes()->where('user_id', $user->id)->exists()) {
+            if (! $discussion->likes()->where('user_id', $user->id)->exists()) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Not liked this discussion'
+                    'message' => 'Not liked this discussion',
                 ], 400);
             }
 
@@ -578,11 +587,12 @@ class DiscussionController extends Controller
 
             return response()->json([
                 'success' => true,
-                'message' => 'Discussion unliked successfully'
+                'message' => 'Discussion unliked successfully',
             ]);
 
         } catch (\Exception $e) {
-            Log::error('Discussion unlike error: ' . $e->getMessage());
+            Log::error('Discussion unlike error: '.$e->getMessage());
+
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to unlike discussion',
@@ -605,9 +615,10 @@ class DiscussionController extends Controller
                 // New users (e.g. just signed up or no interests): return all game types
                 // so they can create games, use filters, and set interests from profile
                 $allTypes = GameType::orderBy('name')->get(['id', 'name', 'color', 'icon_path']);
+
                 return response()->json([
                     'success' => true,
-                    'data' => $allTypes->map(fn($gt) => [
+                    'data' => $allTypes->map(fn ($gt) => [
                         'id' => $gt->id,
                         'name' => $gt->name,
                         'color' => $gt->color,
@@ -630,11 +641,12 @@ class DiscussionController extends Controller
             return response()->json([
                 'success' => true,
                 'data' => $gameTypes,
-                'message' => 'Available game types based on your interests'
+                'message' => 'Available game types based on your interests',
             ]);
 
         } catch (\Exception $e) {
-            Log::error('Available game types error: ' . $e->getMessage());
+            Log::error('Available game types error: '.$e->getMessage());
+
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to fetch available game types',
@@ -667,7 +679,8 @@ class DiscussionController extends Controller
             ]);
 
         } catch (\Exception $e) {
-            Log::error('Trending topics error: ' . $e->getMessage());
+            Log::error('Trending topics error: '.$e->getMessage());
+
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to fetch trending topics',
@@ -682,7 +695,7 @@ class DiscussionController extends Controller
     {
         Log::info('Discussion startTyping method called', [
             'discussion_id' => $discussion->id,
-            'discussion_title' => $discussion->title
+            'discussion_title' => $discussion->title,
         ]);
 
         try {
@@ -692,7 +705,7 @@ class DiscussionController extends Controller
                 'user_id' => $user->id,
                 'user_name' => $user->full_name,
                 'discussion_id' => $discussion->id,
-                'discussion_title' => $discussion->title
+                'discussion_title' => $discussion->title,
             ]);
 
             // Start typing indicator using discussion ID as context
@@ -702,10 +715,11 @@ class DiscussionController extends Controller
 
             return response()->json([
                 'success' => true,
-                'message' => 'Typing indicator started'
+                'message' => 'Typing indicator started',
             ]);
         } catch (\Exception $e) {
-            Log::error('Discussion typing start error: ' . $e->getMessage());
+            Log::error('Discussion typing start error: '.$e->getMessage());
+
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to start typing indicator',
@@ -726,10 +740,11 @@ class DiscussionController extends Controller
 
             return response()->json([
                 'success' => true,
-                'message' => 'Typing indicator stopped'
+                'message' => 'Typing indicator stopped',
             ]);
         } catch (\Exception $e) {
-            Log::error('Discussion typing stop error: ' . $e->getMessage());
+            Log::error('Discussion typing stop error: '.$e->getMessage());
+
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to stop typing indicator',
@@ -744,7 +759,7 @@ class DiscussionController extends Controller
     {
         Log::info('Discussion getTypingUsers method called', [
             'discussion_id' => $discussion->id,
-            'discussion_title' => $discussion->title
+            'discussion_title' => $discussion->title,
         ]);
 
         try {
@@ -752,7 +767,7 @@ class DiscussionController extends Controller
 
             Log::info('Discussion typing users request', [
                 'user_id' => $user->id,
-                'discussion_id' => $discussion->id
+                'discussion_id' => $discussion->id,
             ]);
 
             // Get active typing users (excluding current user)
@@ -765,15 +780,16 @@ class DiscussionController extends Controller
             Log::info('Discussion typing users response', [
                 'discussion_id' => $discussion->id,
                 'typing_users_count' => $typingUsers->count(),
-                'typing_users' => $typingUsers->toArray()
+                'typing_users' => $typingUsers->toArray(),
             ]);
 
             return response()->json([
                 'success' => true,
-                'data' => $typingUsers
+                'data' => $typingUsers,
             ]);
         } catch (\Exception $e) {
-            Log::error('Discussion typing users error: ' . $e->getMessage());
+            Log::error('Discussion typing users error: '.$e->getMessage());
+
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to fetch typing users',

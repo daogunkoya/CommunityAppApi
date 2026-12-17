@@ -6,12 +6,13 @@ namespace App\Http\Controllers;
 
 use App\Models\Conversation;
 use App\Models\Message;
-use App\Models\User;
 use App\Models\TypingIndicator;
+use App\Models\User;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Carbon\Carbon;
+use Illuminate\Validation\ValidationException;
 
 class ConversationController extends Controller
 {
@@ -31,7 +32,7 @@ class ConversationController extends Controller
                 'messages as unread_count' => function ($query) use ($user) {
                     $query->where('user_id', '!=', $user->id)
                         ->whereNull('read_at');
-                }
+                },
             ])
             ->orderByDesc('updated_at')
             ->paginate($perPage);
@@ -50,7 +51,7 @@ class ConversationController extends Controller
                 'per_page' => $conversations->perPage(),
                 'total' => $conversations->total(),
             ],
-            'unread_total' => $user->unread_notifications_count ?? 0 // Optional: top level unread count
+            'unread_total' => $user->unread_notifications_count ?? 0, // Optional: top level unread count
         ]);
     }
 
@@ -68,7 +69,7 @@ class ConversationController extends Controller
                 'messages as unread_count' => function ($query) use ($user) {
                     $query->where('user_id', '!=', $user->id)
                         ->whereNull('read_at');
-                }
+                },
             ])
             ->findOrFail($conversationId);
 
@@ -86,7 +87,7 @@ class ConversationController extends Controller
         try {
             $user = $request->user();
             $data = $request->validate([
-                'type' => 'required|in:direct,group,tournament,community,game',
+                'type' => 'required|in:direct,group,tournament,community',
                 'name' => 'nullable|string|max:255',
                 'participant_ids' => 'required_if:type,direct,group|array',
                 'participant_ids.*' => 'integer|exists:users,id',
@@ -104,7 +105,7 @@ class ConversationController extends Controller
                 if ($existingConversation) {
                     return response()->json([
                         'success' => true,
-                        'data' => $this->formatConversation($existingConversation, $user)
+                        'data' => $this->formatConversation($existingConversation, $user),
                     ]);
                 }
             }
@@ -121,13 +122,20 @@ class ConversationController extends Controller
 
             return response()->json([
                 'success' => true,
-                'data' => $this->formatConversation($conversation, $user)
+                'data' => $this->formatConversation($conversation, $user),
             ]);
-        } catch (\Exception $e) {
-            Log::error('Error creating conversation: ' . $e->getMessage());
+        } catch (ValidationException $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to create conversation: ' . $e->getMessage()
+                'message' => 'Validation failed',
+                'errors' => $e->errors(),
+            ], 422);
+        } catch (\Exception $e) {
+            Log::error('Error creating conversation: '.$e->getMessage());
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to create conversation',
             ], 500);
         }
     }
@@ -165,6 +173,7 @@ class ConversationController extends Controller
                     'avatar' => $message->user->profile_picture,
                 ]
                 : ['id' => 0, 'name' => 'System', 'avatar' => null];
+
             return [
                 'id' => $message->id,
                 'sender' => $sender,
@@ -194,12 +203,12 @@ class ConversationController extends Controller
         // For tournament conversations (group with context), return a sticky notice
         if ($conversation->type === 'group' && $conversation->context_id) {
             $stickyNotice = [
-                'line' => "Welcome to the tournament chat!",
+                'line' => 'Welcome to the tournament chat!',
                 'guidelines' => [
-                    "This is the official group for " . $conversation->name . ".",
-                    "You can see all participants by tapping the header.",
-                    "Be respectful and have fun!"
-                ]
+                    'This is the official group for '.$conversation->name.'.',
+                    'You can see all participants by tapping the header.',
+                    'Be respectful and have fun!',
+                ],
             ];
         }
 
@@ -248,7 +257,7 @@ class ConversationController extends Controller
 
         return response()->json([
             'success' => true,
-            'data' => $participants
+            'data' => $participants,
         ]);
     }
 
@@ -274,8 +283,8 @@ class ConversationController extends Controller
             'message' => "Marked {$updatedCount} messages as read",
             'conversation' => [
                 'id' => $conversation->id,
-                'unread_count' => 0
-            ]
+                'unread_count' => 0,
+            ],
         ]);
     }
 
@@ -286,7 +295,7 @@ class ConversationController extends Controller
     {
         $user = $request->user();
         $data = $request->validate([
-            'content' => 'required|string|max:1000'
+            'content' => 'required|string|max:1000',
         ]);
 
         $conversation = Conversation::whereHas('participants', function ($query) use ($user) {
@@ -295,7 +304,7 @@ class ConversationController extends Controller
 
         $message = $conversation->messages()->create([
             'user_id' => $user->id,
-            'content' => $data['content']
+            'content' => $data['content'],
         ]);
 
         // Update conversation's last message
@@ -314,13 +323,13 @@ class ConversationController extends Controller
                 'sender' => [
                     'id' => $user->id,
                     'name' => $user->full_name,
-                    'avatar' => $user->profile_picture
+                    'avatar' => $user->profile_picture,
                 ],
                 'content' => $message->content,
                 'created_at' => $message->created_at->toISOString(),
                 'created_at_relative' => $message->created_at->diffForHumans(),
-                'is_own' => true
-            ]
+                'is_own' => true,
+            ],
         ]);
     }
 
@@ -343,7 +352,7 @@ class ConversationController extends Controller
             // Debug logging for Sarah's conversation
             if ($otherUserId == 2) {
                 Log::info("Sarah conversation formatting - user_id: {$otherUserId}");
-                Log::info("Sarah participant info: " . json_encode($participantInfo));
+                Log::info('Sarah participant info: '.json_encode($participantInfo));
             }
 
             $result = [
@@ -360,7 +369,7 @@ class ConversationController extends Controller
 
             // Debug logging for Sarah's final result
             if ($otherUserId == 2) {
-                Log::info("Sarah final conversation result: " . json_encode($result));
+                Log::info('Sarah final conversation result: '.json_encode($result));
             }
 
             return $result;
@@ -387,8 +396,9 @@ class ConversationController extends Controller
         // Use direct database query to get fresh data
         $freshUser = DB::table('users')->where('id', $userId)->first();
 
-        if (!$freshUser) {
+        if (! $freshUser) {
             Log::error("User not found with ID: {$userId}");
+
             return [
                 'name' => 'Unknown User',
                 'avatar' => null,
@@ -397,7 +407,7 @@ class ConversationController extends Controller
             ];
         }
 
-        $name = $freshUser->first_name . ' ' . $freshUser->last_name;
+        $name = $freshUser->first_name.' '.$freshUser->last_name;
         $avatar = $freshUser->profile_picture;
 
         // Calculate online status manually
@@ -409,9 +419,9 @@ class ConversationController extends Controller
 
         // Debug logging for Sarah
         if ($freshUser->id == 2) {
-            Log::info("Sarah direct DB by ID - ID: {$freshUser->id}, Online: " . ($isOnline ? 'true' : 'false') . ", Last seen: {$lastSeenFormatted}");
+            Log::info("Sarah direct DB by ID - ID: {$freshUser->id}, Online: ".($isOnline ? 'true' : 'false').", Last seen: {$lastSeenFormatted}");
             Log::info("Sarah raw DB by ID - is_online: {$freshUser->is_online}, last_seen_at: {$freshUser->last_seen_at}");
-            Log::info("Sarah final return - online_status: " . ($isOnline ? 'true' : 'false') . ", last_seen: {$lastSeenFormatted}");
+            Log::info('Sarah final return - online_status: '.($isOnline ? 'true' : 'false').", last_seen: {$lastSeenFormatted}");
         }
 
         return [
@@ -436,7 +446,7 @@ class ConversationController extends Controller
     private function formatLastSeen($lastSeenAt)
     {
 
-        if (!$lastSeenAt) {
+        if (! $lastSeenAt) {
             return 'Never';
         }
 
@@ -446,11 +456,12 @@ class ConversationController extends Controller
         if ($diffMinutes < 1) {
             return 'Just now';
         } elseif ($diffMinutes < 60) {
-            return $diffMinutes . 'm ago';
+            return $diffMinutes.'m ago';
         } elseif ($diffMinutes < 1440) {
             // Round to nearest hour for better display
             $diffHours = round(abs(now()->diffInHours($lastSeenCarbon)));
-            return $diffHours . 'h ago';
+
+            return $diffHours.'h ago';
         } else {
             return $lastSeenCarbon->format('M j, Y');
         }
@@ -461,13 +472,13 @@ class ConversationController extends Controller
      */
     private function formatLastMessage($lastMessage)
     {
-        if (!$lastMessage) {
+        if (! $lastMessage) {
             return null;
         }
 
         return [
             'content' => $lastMessage->content,
-            'time' => $lastMessage->created_at->diffForHumans()
+            'time' => $lastMessage->created_at->diffForHumans(),
         ];
     }
 
@@ -499,7 +510,7 @@ class ConversationController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'Typing indicator started'
+            'message' => 'Typing indicator started',
         ]);
     }
 
@@ -520,7 +531,7 @@ class ConversationController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'Typing indicator stopped'
+            'message' => 'Typing indicator stopped',
         ]);
     }
 
@@ -545,7 +556,7 @@ class ConversationController extends Controller
 
         return response()->json([
             'success' => true,
-            'data' => $typingUsers
+            'data' => $typingUsers,
         ]);
     }
 }

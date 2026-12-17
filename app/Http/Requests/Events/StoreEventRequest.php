@@ -24,6 +24,7 @@ class StoreEventRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'title' => ['nullable', 'string', 'max:255'],
             'game_type_id' => ['required', 'exists:game_types,id'],
             'location' => ['required', 'string', 'max:255'],
             'address' => ['nullable', 'string', 'max:500'],

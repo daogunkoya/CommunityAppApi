@@ -5,12 +5,9 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Http\Resources\UserResource;
 use App\Models\User;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Log;
-use Illuminate\Validation\ValidationException;
-use App\Http\Resources\UserResource;
 
 class AuthController extends Controller
 {
@@ -25,11 +22,12 @@ class AuthController extends Controller
             'credentials' => [
                 'email' => $request->input('email'),
                 'password' => $request->input('password'),
-            ]
+            ],
         ]);
 
         // Call the unified auth controller
         $unifiedController = app(\App\Http\Controllers\Auth\UnifiedAuthController::class);
+
         return $unifiedController->authenticate($request);
     }
 
@@ -38,10 +36,21 @@ class AuthController extends Controller
      */
     public function logout(Request $request)
     {
-        $request->user()->tokens()->delete();
+        $request->user()->revokeCurrentAccessToken();
+
         return response()->json([
             'success' => true,
-            'message' => 'Logged out successfully'
+            'message' => 'Logged out successfully',
+        ]);
+    }
+
+    public function logoutAll(Request $request)
+    {
+        $request->user()->revokeAllAccessTokens();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Signed out of all devices',
         ]);
     }
 
@@ -51,12 +60,12 @@ class AuthController extends Controller
     public function me(Request $request)
     {
         $user = $request->user();
+
         return response()->json([
             'success' => true,
             'data' => [
                 'user' => new UserResource($user),
-            ]
+            ],
         ]);
     }
 }
-

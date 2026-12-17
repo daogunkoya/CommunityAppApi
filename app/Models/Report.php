@@ -12,7 +12,13 @@ class Report extends Model
         'reportable_type',
         'reason',
         'notes',
-        'status'
+        'status',
+        'resolved_by',
+        'resolved_at',
+    ];
+
+    protected $casts = [
+        'resolved_at' => 'datetime',
     ];
 
     public function reporter()

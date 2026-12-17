@@ -2,9 +2,10 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Validation\ReportValidator;
-use Illuminate\Http\Request;
+use App\Models\Report;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 
 class ReportController extends Controller
 {
@@ -40,13 +41,12 @@ class ReportController extends Controller
             return response()->json([
                 'success' => true,
                 'message' => 'Report submitted successfully. We will review this shortly.',
-                'data' => $report
+                'data' => $report,
             ], 201);
         } catch (\Exception $e) {
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to submit report',
-                'error' => $e->getMessage()
             ], 500);
         }
     }
@@ -60,7 +60,7 @@ class ReportController extends Controller
         if ($request->user()->role !== 'admin') {
             return response()->json([
                 'success' => false,
-                'message' => 'Unauthorized access. Admins only.'
+                'message' => 'Unauthorized access. Admins only.',
             ], 403);
         }
 
@@ -72,13 +72,12 @@ class ReportController extends Controller
 
             return response()->json([
                 'success' => true,
-                'data' => $reports
+                'data' => $reports,
             ]);
         } catch (\Exception $e) {
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to fetch reports',
-                'error' => $e->getMessage()
             ], 500);
         }
     }
@@ -91,7 +90,7 @@ class ReportController extends Controller
         if ($request->user()->role !== 'admin') {
             return response()->json([
                 'success' => false,
-                'message' => 'Unauthorized access. Admins only.'
+                'message' => 'Unauthorized access. Admins only.',
             ], 403);
         }
 
@@ -99,15 +98,19 @@ class ReportController extends Controller
             'action' => 'required|string|in:dismiss,delete_content',
         ]);
 
-        try {
-            $report = \App\Models\Report::findOrFail($id);
+        $report = Report::find($id);
+        if (! $report) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Report not found.',
+            ], 404);
+        }
 
+        try {
             if ($validated['action'] === 'delete_content' && $report->reportable) {
-                // Delete the exact content type dynamically using Polymorphism
                 $report->reportable->delete();
             }
 
-            // Mark report as resolved by updating its status
             $report->update([
                 'status' => 'resolved',
                 'resolved_by' => $request->user()->id,
@@ -117,13 +120,19 @@ class ReportController extends Controller
             return response()->json([
                 'success' => true,
                 'message' => 'Report resolved successfully.',
-                'data' => $report
+                'data' => $report->fresh(),
             ]);
+        } catch (ModelNotFoundException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Report not found.',
+            ], 404);
         } catch (\Exception $e) {
+            \Illuminate\Support\Facades\Log::error('Report resolve error: '.$e->getMessage());
+
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to resolve report',
-                'error' => $e->getMessage()
             ], 500);
         }
     }

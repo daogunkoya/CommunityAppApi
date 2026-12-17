@@ -4,7 +4,7 @@ use App\Http\Controllers\GameEventController;
 use Illuminate\Support\Facades\Route;
 
 // Game events routes (protected)
-Route::middleware('auth:api')->group(function () {
+Route::middleware(['auth:api', 'verified.api'])->group(function () {
     Route::get('/events', [GameEventController::class, 'index']);
     Route::post('/events', [GameEventController::class, 'store']);
     Route::get('/events/stats', [GameEventController::class, 'stats']);

@@ -14,6 +14,7 @@ class UpdateEventRequest extends FormRequest
     public function authorize(): bool
     {
         $event = $this->route('event');
+
         return $event && $event->organiser_id === $this->user()->id;
     }
 
@@ -25,6 +26,7 @@ class UpdateEventRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'title' => ['sometimes', 'nullable', 'string', 'max:255'],
             'game_type_id' => ['sometimes', 'exists:game_types,id'],
             'location' => ['sometimes', 'string', 'max:255'],
             'starts_at' => ['sometimes', 'date', 'after:now'],

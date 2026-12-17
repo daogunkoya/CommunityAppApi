@@ -4,10 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use App\Models\User;
 use App\Models\Community;
 use App\Models\GameEvent;
-use Illuminate\Support\Facades\DB;
+use App\Models\User;
 use Illuminate\Support\Facades\Log;
 
 class LocationService
@@ -27,11 +26,12 @@ class LocationService
         try {
             $locationData = $this->googleMapsService->geocodeAddress($address);
 
-            if (!$locationData) {
+            if (! $locationData) {
                 Log::warning('Failed to geocode address for user', [
                     'user_id' => $user->id,
                     'address' => $address,
                 ]);
+
                 return false;
             }
 
@@ -58,6 +58,7 @@ class LocationService
                 'address' => $address,
                 'error' => $e->getMessage(),
             ]);
+
             return false;
         }
     }
@@ -70,11 +71,12 @@ class LocationService
         try {
             $locationData = $this->googleMapsService->geocodeAddress($address);
 
-            if (!$locationData) {
+            if (! $locationData) {
                 Log::warning('Failed to geocode address for game event', [
                     'game_event_id' => $gameEvent->id,
                     'address' => $address,
                 ]);
+
                 return false;
             }
 
@@ -97,6 +99,7 @@ class LocationService
                 'address' => $address,
                 'error' => $e->getMessage(),
             ]);
+
             return false;
         }
     }
@@ -106,7 +109,7 @@ class LocationService
      */
     public function assignUserToCommunity(User $user): bool
     {
-        if (!$user->community_name || !$user->city || !$user->state) {
+        if (! $user->community_name || ! $user->city || ! $user->state) {
             return false;
         }
 
@@ -128,14 +131,14 @@ class LocationService
                 ->where('community_id', $community->id)
                 ->first();
 
-            if (!$existingMembership) {
+            if (! $existingMembership) {
                 // Set as primary community if user has no primary community
                 $hasPrimary = $user->communities()
                     ->wherePivot('is_primary', true)
                     ->exists();
 
                 $user->communities()->attach($community->id, [
-                    'is_primary' => !$hasPrimary,
+                    'is_primary' => ! $hasPrimary,
                     'is_active' => true,
                     'joined_at' => now(),
                 ]);
@@ -148,6 +151,7 @@ class LocationService
                 'community_name' => $user->community_name,
                 'error' => $e->getMessage(),
             ]);
+
             return false;
         }
     }
@@ -157,6 +161,10 @@ class LocationService
      */
     public function getCommunityUsers(User $user, int $limit = 20): \Illuminate\Database\Eloquent\Collection
     {
+        if (! $user->community_name) {
+            return new \Illuminate\Database\Eloquent\Collection;
+        }
+
         return User::where('id', '!=', $user->id)
             ->where('is_active', true)
             ->byCommunity($user->community_name, $user->city, $user->state)
@@ -169,7 +177,7 @@ class LocationService
      */
     public function getNearbyUsers(User $user, float $radiusKm = 10): \Illuminate\Database\Eloquent\Collection
     {
-        if (!$user->latitude || !$user->longitude) {
+        if (! $user->latitude || ! $user->longitude) {
             return collect();
         }
 
@@ -197,7 +205,7 @@ class LocationService
      */
     public function getNearbyGameEvents(User $user, float $radiusKm = 10): \Illuminate\Database\Eloquent\Collection
     {
-        if (!$user->latitude || !$user->longitude) {
+        if (! $user->latitude || ! $user->longitude) {
             return collect();
         }
 
@@ -218,7 +226,7 @@ class LocationService
             ->where('state', $state)
             ->first();
 
-        if (!$community) {
+        if (! $community) {
             return [
                 'total_users' => 0,
                 'primary_users' => 0,
@@ -260,7 +268,7 @@ class LocationService
      */
     public function getCommunityRecommendations(User $user, int $limit = 5): \Illuminate\Database\Eloquent\Collection
     {
-        if (!$user->latitude || !$user->longitude) {
+        if (! $user->latitude || ! $user->longitude) {
             return collect();
         }
 
@@ -297,7 +305,7 @@ class LocationService
     {
         $locationData = $this->googleMapsService->geocodeAddress($address);
 
-        if (!$locationData) {
+        if (! $locationData) {
             return [
                 'valid' => false,
                 'message' => 'Unable to validate this address. Please check and try again.',
@@ -327,7 +335,7 @@ class LocationService
         return $this->googleMapsService->getPlaceDetails($placeId);
     }
 
-        /**
+    /**
      * Search by postcode.
      */
     public function searchByPostcode(string $postcode): array

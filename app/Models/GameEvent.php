@@ -4,12 +4,11 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Enums\SkillLevel;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use App\Enums\SkillLevel;
-use App\Models\GameEventComment;
-use Illuminate\Database\Eloquent\Builder;
 
 class GameEvent extends Model
 {
@@ -25,24 +24,23 @@ class GameEvent extends Model
         'longitude' => 'decimal:8',
     ];
 
-  public function scopeMatchesUserSkill(Builder $query, User $user): Builder
-{
-    $interests = $user->gameInterests()
-        ->get()
-        ->pluck('pivot.skill_level', 'id'); // 'id' is game_type_id
+    public function scopeMatchesUserSkill(Builder $query, User $user): Builder
+    {
+        $interests = $user->gameInterests()
+            ->get()
+            ->pluck('pivot.skill_level', 'id'); // 'id' is game_type_id
 
-    return $query->where(function ($q) use ($interests) {
-        foreach ($interests as $gameTypeId => $userSkillLevel) {
-            $level = $userSkillLevel instanceof \App\Enums\SkillLevel ? $userSkillLevel->value : $userSkillLevel;
+        return $query->where(function ($q) use ($interests) {
+            foreach ($interests as $gameTypeId => $userSkillLevel) {
+                $level = $userSkillLevel instanceof \App\Enums\SkillLevel ? $userSkillLevel->value : $userSkillLevel;
 
-            $q->orWhere(function ($subQ) use ($gameTypeId, $level) {
-                $subQ->where('game_type_id', $gameTypeId)
-                     ->where('skill_level', '<=', $level);
-            });
-        }
-    });
-}
-
+                $q->orWhere(function ($subQ) use ($gameTypeId, $level) {
+                    $subQ->where('game_type_id', $gameTypeId)
+                        ->where('skill_level', '<=', $level);
+                });
+            }
+        });
+    }
 
     public function participants()
     {
@@ -75,8 +73,9 @@ class GameEvent extends Model
             $this->city,
             $this->state,
             $this->postal_code,
-            $this->country
+            $this->country,
         ]);
+
         return implode(', ', $parts);
     }
 
@@ -86,6 +85,7 @@ class GameEvent extends Model
     public function getShortAddressAttribute(): string
     {
         $parts = array_filter([$this->city, $this->state, $this->country]);
+
         return implode(', ', $parts);
     }
 
@@ -108,7 +108,7 @@ class GameEvent extends Model
     /**
      * Scope to get events by community.
      */
-    public function scopeByCommunity($query, string $communityName, string $city = null, string $state = null)
+    public function scopeByCommunity($query, string $communityName, ?string $city = null, ?string $state = null)
     {
         $query->where('community_name', $communityName);
 
@@ -130,13 +130,12 @@ class GameEvent extends Model
     {
         $earthRadius = 6371; // Earth's radius in kilometers
 
-        return $query->selectRaw("
-                *,
-                ({$earthRadius} * acos(cos(radians(?)) * cos(radians(latitude)) * cos(radians(longitude) - radians(?)) + sin(radians(?)) * sin(radians(latitude)))) AS distance
-            ", [$latitude, $longitude, $latitude])
+        $distance = "({$earthRadius} * acos(cos(radians(?)) * cos(radians(latitude)) * cos(radians(longitude) - radians(?)) + sin(radians(?)) * sin(radians(latitude))))";
+
+        return $query->selectRaw("game_events.*, {$distance} AS distance", [$latitude, $longitude, $latitude])
             ->whereNotNull('latitude')
             ->whereNotNull('longitude')
-            ->having('distance', '<=', $radiusKm)
+            ->whereRaw("{$distance} <= ?", [$latitude, $longitude, $latitude, $radiusKm])
             ->orderBy('distance');
     }
 
@@ -145,7 +144,7 @@ class GameEvent extends Model
      */
     public function getNearbyEvents(float $radiusKm = 10): \Illuminate\Database\Eloquent\Collection
     {
-        if (!$this->latitude || !$this->longitude) {
+        if (! $this->latitude || ! $this->longitude) {
             return collect();
         }
 
