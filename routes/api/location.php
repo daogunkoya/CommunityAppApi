@@ -1,7 +1,7 @@
 <?php
 
-use App\Http\Controllers\LocationController;
 use App\Http\Controllers\AddressController;
+use App\Http\Controllers\LocationController;
 use Illuminate\Support\Facades\Route;
 
 // Address validation and autocomplete (public endpoints)
@@ -31,4 +31,3 @@ Route::middleware('auth:api')->prefix('location')->group(function () {
     Route::get('/community-recommendations', [LocationController::class, 'getCommunityRecommendations']);
     Route::get('/recommendations', [LocationController::class, 'getLocationBasedRecommendations']);
 });
-

@@ -9,7 +9,6 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use App\Models\GameType;
 
 class Tournament extends Model
 {
@@ -49,6 +48,8 @@ class Tournament extends Model
         'rejection_reason',
         'approved_by',
         'approved_at',
+        'cancellation_reason',
+        'cancelled_at',
     ];
 
     protected $casts = [
@@ -61,6 +62,7 @@ class Tournament extends Model
         'registration_enabled' => 'boolean',
         'waiting_list_enabled' => 'boolean',
         'approved_at' => 'datetime',
+        'cancelled_at' => 'datetime',
     ];
 
     public function gameType(): BelongsTo
@@ -126,7 +128,7 @@ class Tournament extends Model
 
     public function getCurrentParticipantsCountAttribute(): int
     {
-        return $this->participants()->where('is_waiting', false)->count();
+        return $this->participants()->wherePivot('is_waiting', false)->count();
     }
 
     public function canAcceptRegistration(): bool
@@ -139,7 +141,7 @@ class Tournament extends Model
 
     public function getWaitingListCountAttribute(): int
     {
-        return $this->participants()->where('is_waiting', true)->count();
+        return $this->participants()->wherePivot('is_waiting', true)->count();
     }
 
     public function getIsFullAttribute(): bool
@@ -149,8 +151,10 @@ class Tournament extends Model
 
     public function getRegistrationProgressAttribute(): float
     {
-        if (!$this->max_participants)
+        if (! $this->max_participants) {
             return 0;
+        }
+
         return min(100, ($this->current_participants_count / $this->max_participants) * 100);
     }
 
@@ -162,12 +166,16 @@ class Tournament extends Model
     public function getDeadlineTextAttribute(): string
     {
         $days = $this->days_until_deadline;
-        if ($days < 0)
+        if ($days < 0) {
             return 'Registration closed';
-        if ($days === 0)
+        }
+        if ($days === 0) {
             return 'Today';
-        if ($days === 1)
+        }
+        if ($days === 1) {
             return '1 day left';
+        }
+
         return "{$days} days left";
     }
 }

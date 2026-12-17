@@ -4,27 +4,23 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
-use App\Repositories\GameEventRepository;
-use App\Models\GameEvent;
-use App\Models\GameType;
-use App\Models\User;
-use App\Models\Community;
-use App\Models\Conversation;
-use App\Models\Message;
-use Carbon\Carbon;
-use Illuminate\Validation\ValidationException;
-use Illuminate\Http\JsonResponse;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
-use App\Http\Requests\Events\StoreEventRequest;
-use App\Http\Requests\Events\UpdateEventRequest;
-use App\Http\Resources\EventResource;
 use App\Actions\Events\CreateGameEventAction;
 use App\Actions\Events\JoinGameEventAction;
 use App\Actions\Events\LeaveGameEventAction;
-
+use App\Http\Requests\Events\StoreEventRequest;
+use App\Http\Requests\Events\UpdateEventRequest;
+use App\Http\Resources\EventResource;
+use App\Models\Community;
+use App\Models\GameEvent;
+use App\Models\GameType;
+use App\Models\User;
+use App\Repositories\GameEventRepository;
 use App\Services\ContentFilterService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
 
 class GameEventController extends Controller
 {
@@ -69,13 +65,13 @@ class GameEventController extends Controller
                     $q->whereNotNull('name')->where('name', '!=', '');
                 });
 
-            if (!empty($blockedUserIds)) {
+            if (! empty($blockedUserIds)) {
                 $query->whereNotIn('organiser_id', $blockedUserIds);
             }
 
             // If user has location, calculate distance and sort by distance
             if ($user && $user->latitude && $user->longitude) {
-                $query->selectRaw("
+                $query->selectRaw('
                     game_events.*,
                     CASE
                         WHEN latitude IS NOT NULL AND longitude IS NOT NULL
@@ -84,7 +80,7 @@ class GameEventController extends Controller
                         sin(radians(latitude))))
                         ELSE NULL
                     END AS distance
-                ", [$user->latitude, $user->longitude, $user->latitude])
+                ', [$user->latitude, $user->longitude, $user->latitude])
                     ->orderByRaw('CASE WHEN distance IS NOT NULL THEN 0 ELSE 1 END')
                     ->orderBy('distance', 'asc')
                     ->orderBy('starts_at', 'asc');
@@ -100,7 +96,7 @@ class GameEventController extends Controller
             }
 
             if (isset($validated['location'])) {
-                $query->where('location', 'like', '%' . $validated['location'] . '%');
+                $query->where('location', 'like', '%'.$validated['location'].'%');
             }
 
             // Handle nearby games filter
@@ -165,7 +161,8 @@ class GameEventController extends Controller
                 'errors' => $e->errors(),
             ], 422);
         } catch (\Exception $e) {
-            Log::error('GameEvent index error: ' . $e->getMessage());
+            Log::error('GameEvent index error: '.$e->getMessage());
+
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to fetch game events',
@@ -196,14 +193,15 @@ class GameEventController extends Controller
             return response()->json([
                 'success' => true,
                 'message' => 'Game event created successfully',
-                'data' => new EventResource($event->load(['gameType', 'organiser']))
+                'data' => new EventResource($event->load(['gameType', 'organiser'])),
             ], 201);
 
         } catch (\Exception $e) {
-            Log::error('GameEvent store error: ' . $e->getMessage());
+            Log::error('GameEvent store error: '.$e->getMessage());
+
             return response()->json([
                 'success' => false,
-                'message' => $e->getMessage() ?: 'Failed to create game event',
+                'message' => 'Failed to create game event',
             ], 500);
         }
     }
@@ -219,11 +217,12 @@ class GameEventController extends Controller
         try {
             return response()->json([
                 'success' => true,
-                'data' => new EventResource($event->load(['gameType', 'organiser', 'participants', 'community']))
+                'data' => new EventResource($event->load(['gameType', 'organiser', 'participants', 'community'])),
             ]);
 
         } catch (\Exception $e) {
-            Log::error('GameEvent show error: ' . $e->getMessage());
+            Log::error('GameEvent show error: '.$e->getMessage());
+
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to fetch game event',
@@ -254,14 +253,15 @@ class GameEventController extends Controller
             return response()->json([
                 'success' => true,
                 'message' => 'Game event updated successfully',
-                'data' => new EventResource($event->load(['gameType', 'organiser']))
+                'data' => new EventResource($event->load(['gameType', 'organiser'])),
             ]);
 
         } catch (\Exception $e) {
-            Log::error('GameEvent update error: ' . $e->getMessage());
+            Log::error('GameEvent update error: '.$e->getMessage());
+
             return response()->json([
                 'success' => false,
-                'message' => $e->getMessage() ?: 'Failed to update game event',
+                'message' => 'Failed to update game event',
             ], 500);
         }
     }
@@ -276,7 +276,7 @@ class GameEventController extends Controller
             if ($event->organiser_id !== $request->user()->id) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Unauthorized - Only the organiser can delete this event'
+                    'message' => 'Unauthorized - Only the organiser can delete this event',
                 ], 403);
             }
 
@@ -284,11 +284,12 @@ class GameEventController extends Controller
 
             return response()->json([
                 'success' => true,
-                'message' => 'Game event deleted successfully'
+                'message' => 'Game event deleted successfully',
             ]);
 
         } catch (\Exception $e) {
-            Log::error('GameEvent destroy error: ' . $e->getMessage());
+            Log::error('GameEvent destroy error: '.$e->getMessage());
+
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to delete game event',
@@ -307,14 +308,15 @@ class GameEventController extends Controller
         try {
             $result = $action->execute($event, $request->user());
 
-            if (!$result['success']) {
+            if (! $result['success']) {
                 return response()->json($result, 400);
             }
 
             return response()->json($result);
 
         } catch (\Exception $e) {
-            Log::error('GameEvent join error: ' . $e->getMessage());
+            Log::error('GameEvent join error: '.$e->getMessage());
+
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to join event',
@@ -333,14 +335,15 @@ class GameEventController extends Controller
         try {
             $result = $action->execute($event, $request->user());
 
-            if (!$result['success']) {
+            if (! $result['success']) {
                 return response()->json($result, 400);
             }
 
             return response()->json($result);
 
         } catch (\Exception $e) {
-            Log::error('GameEvent leave error: ' . $e->getMessage());
+            Log::error('GameEvent leave error: '.$e->getMessage());
+
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to leave event',
@@ -355,10 +358,10 @@ class GameEventController extends Controller
     {
         try {
             // Get sport statistics with total counts (not just upcoming)
-            $sportStats = GameType::withCount('gameEvents')->get()->map(function ($sport) {
+            $sportStats = GameType::withCount('events')->get()->map(function ($sport) {
                 return [
                     'name' => $sport->name,
-                    'count' => $sport->game_events_count,
+                    'count' => $sport->events_count,
                     'color' => $this->getSportColor($sport->name),
                 ];
             })->filter(function ($sport) {
@@ -377,11 +380,12 @@ class GameEventController extends Controller
                     'upcoming_events' => $upcomingEvents,
                     'total_events' => $totalEvents,
                     'total_participants' => $totalParticipants,
-                ]
+                ],
             ]);
 
         } catch (\Exception $e) {
-            Log::error('GameEvent stats error: ' . $e->getMessage());
+            Log::error('GameEvent stats error: '.$e->getMessage());
+
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to fetch statistics',
@@ -433,9 +437,9 @@ class GameEventController extends Controller
         if ($distance < 8) { // ~5 miles in km
             return '< 5 miles away';
         } elseif ($distance < 10) {
-            return round($miles, 1) . ' miles';
+            return round($miles, 1).' miles';
         } else {
-            return round($miles) . ' miles';
+            return round($miles).' miles';
         }
     }
 
@@ -465,11 +469,12 @@ class GameEventController extends Controller
 
             return response()->json([
                 'success' => true,
-                'data' => $comments
+                'data' => $comments,
             ]);
 
         } catch (\Exception $e) {
-            Log::error('GameEvent getComments error: ' . $e->getMessage());
+            Log::error('GameEvent getComments error: '.$e->getMessage());
+
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to fetch comments',
@@ -522,7 +527,7 @@ class GameEventController extends Controller
                     ],
                     'created_at' => $comment->created_at->format('Y-m-d H:i:s'),
                     'created_at_relative' => $comment->created_at->diffForHumans(),
-                ]
+                ],
             ], 201);
 
         } catch (ValidationException $e) {
@@ -532,10 +537,11 @@ class GameEventController extends Controller
                 'errors' => $e->errors(),
             ], 422);
         } catch (\Exception $e) {
-            Log::error('GameEvent addComment error: ' . $e->getMessage());
+            Log::error('GameEvent addComment error: '.$e->getMessage());
+
             return response()->json([
                 'success' => false,
-                'message' => $e->getMessage() ?: 'Failed to add comment',
+                'message' => 'Failed to add comment',
             ], 500);
         }
     }
@@ -549,10 +555,10 @@ class GameEventController extends Controller
             $user = $request->user();
             $comment = $event->comments()->where('id', $commentId)->first();
 
-            if (!$comment) {
+            if (! $comment) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Comment not found'
+                    'message' => 'Comment not found',
                 ], 404);
             }
 
@@ -560,7 +566,7 @@ class GameEventController extends Controller
             if ($comment->user_id !== $user->id && $event->organiser_id !== $user->id) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Unauthorized - Only the comment author or event organiser can delete comments'
+                    'message' => 'Unauthorized - Only the comment author or event organiser can delete comments',
                 ], 403);
             }
 
@@ -568,11 +574,12 @@ class GameEventController extends Controller
 
             return response()->json([
                 'success' => true,
-                'message' => 'Comment deleted successfully'
+                'message' => 'Comment deleted successfully',
             ]);
 
         } catch (\Exception $e) {
-            Log::error('GameEvent deleteComment error: ' . $e->getMessage());
+            Log::error('GameEvent deleteComment error: '.$e->getMessage());
+
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to delete comment',

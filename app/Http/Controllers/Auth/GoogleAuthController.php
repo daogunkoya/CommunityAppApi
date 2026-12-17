@@ -7,10 +7,10 @@ namespace App\Http\Controllers\Auth;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 class GoogleAuthController extends Controller
 {
@@ -20,10 +20,10 @@ class GoogleAuthController extends Controller
             $code = $request->input('code');
             $redirectUri = $request->input('redirect_uri');
 
-            if (!$code) {
+            if (! $code) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Authorization code is required'
+                    'message' => 'Authorization code is required',
                 ], 400);
             }
 
@@ -36,14 +36,15 @@ class GoogleAuthController extends Controller
                 'redirect_uri' => $redirectUri,
             ]);
 
-            if (!$tokenResponse->successful()) {
+            if (! $tokenResponse->successful()) {
                 Log::error('Google token exchange failed', [
                     'response' => $tokenResponse->body(),
-                    'status' => $tokenResponse->status()
+                    'status' => $tokenResponse->status(),
                 ]);
+
                 return response()->json([
                     'success' => false,
-                    'message' => 'Failed to exchange authorization code for token'
+                    'message' => 'Failed to exchange authorization code for token',
                 ], 400);
             }
 
@@ -52,17 +53,18 @@ class GoogleAuthController extends Controller
 
             // Get user info from Google
             $userInfoResponse = Http::withHeaders([
-                'Authorization' => 'Bearer ' . $accessToken
+                'Authorization' => 'Bearer '.$accessToken,
             ])->get('https://www.googleapis.com/oauth2/v2/userinfo');
 
-            if (!$userInfoResponse->successful()) {
+            if (! $userInfoResponse->successful()) {
                 Log::error('Failed to get Google user info', [
                     'response' => $userInfoResponse->body(),
-                    'status' => $userInfoResponse->status()
+                    'status' => $userInfoResponse->status(),
                 ]);
+
                 return response()->json([
                     'success' => false,
-                    'message' => 'Failed to get user information from Google'
+                    'message' => 'Failed to get user information from Google',
                 ], 400);
             }
 
@@ -70,10 +72,10 @@ class GoogleAuthController extends Controller
 
             // Check if user exists by Google ID or email
             $user = User::where('auth_provider', 'google')
-                       ->where('auth_provider_id', $userInfo['id'])
-                       ->first();
+                ->where('auth_provider_id', $userInfo['id'])
+                ->first();
 
-            if (!$user) {
+            if (! $user) {
                 // Check if user exists by email
                 $user = User::where('email', $userInfo['email'])->first();
 
@@ -94,10 +96,21 @@ class GoogleAuthController extends Controller
                         'auth_provider' => 'google',
                         'auth_provider_id' => $userInfo['id'],
                         'profile_picture' => $userInfo['picture'] ?? null,
-                        'email_verified_at' => now(), // Social users are pre-verified
                         'is_active' => true,
                     ]);
                 }
+            }
+
+            if (\App\Services\Auth\Providers\GoogleAuthAdapter::googleConfirmedEmail($userInfo) && ! $user->email_verified_at) {
+                $user->forceFill(['email_verified_at' => now()])->save();
+            }
+
+            if (! $user->email_verified_at) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Google did not confirm this email address.',
+                    'requires_verification' => true,
+                ], 403);
             }
 
             // Update last login
@@ -132,15 +145,16 @@ class GoogleAuthController extends Controller
                         'tokenType' => 'Bearer',
                         'expiresIn' => 60 * 24 * 30, // 30 days
                         'accessToken' => $token,
-                    ]
-                ]
+                    ],
+                ],
             ]);
 
         } catch (\Exception $e) {
-            Log::error('Google OAuth callback error: ' . $e->getMessage());
+            Log::error('Google OAuth callback error: '.$e->getMessage());
+
             return response()->json([
                 'success' => false,
-                'message' => 'Google authentication failed'
+                'message' => 'Google authentication failed',
             ], 500);
         }
     }

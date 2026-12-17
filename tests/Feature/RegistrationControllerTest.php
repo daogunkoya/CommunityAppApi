@@ -2,11 +2,12 @@
 
 namespace Tests\Feature;
 
-use Tests\TestCase;
-use App\Models\User;
 use App\Models\GameType;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Foundation\Testing\WithFaker;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
 
 class RegistrationControllerTest extends TestCase
 {
@@ -64,6 +65,7 @@ class RegistrationControllerTest extends TestCase
             'mainGoal' => 'Make friends and stay active',
             'email' => 'john@example.com',
             'password' => 'password123',
+            'password_confirmation' => 'password123',
             'authProvider' => 'email',
         ]);
 
@@ -72,6 +74,8 @@ class RegistrationControllerTest extends TestCase
                 'success' => true,
                 'message' => 'Registration successful',
             ])
+            ->assertJsonPath('data.token', null)
+            ->assertJsonPath('data.requires_verification', true)
             ->assertJsonStructure([
                 'data' => [
                     'user' => [
@@ -137,6 +141,7 @@ class RegistrationControllerTest extends TestCase
             'mainGoal' => 'Competitive play',
             'email' => 'jane@example.com',
             'password' => 'password123',
+            'password_confirmation' => 'password123',
             'authProvider' => 'google',
             'authProviderId' => 'google_123456',
         ]);
@@ -170,7 +175,7 @@ class RegistrationControllerTest extends TestCase
                 'skillLevels',
                 'mainGoal',
                 'email',
-                'authProvider'
+                'authProvider',
             ]);
     }
 
@@ -190,6 +195,7 @@ class RegistrationControllerTest extends TestCase
             'mainGoal' => 'Make friends',
             'email' => 'john@example.com',
             'password' => 'password123',
+            'password_confirmation' => 'password123',
             'authProvider' => 'email',
         ]);
 
@@ -213,6 +219,7 @@ class RegistrationControllerTest extends TestCase
             'mainGoal' => 'Make friends',
             'email' => 'john@example.com',
             'password' => 'password123',
+            'password_confirmation' => 'password123',
             'authProvider' => 'email',
         ]);
 
@@ -236,6 +243,7 @@ class RegistrationControllerTest extends TestCase
             'mainGoal' => 'Make friends',
             'email' => 'john@example.com',
             'password' => 'password123',
+            'password_confirmation' => 'password123',
             'authProvider' => 'email',
         ]);
 
@@ -261,6 +269,7 @@ class RegistrationControllerTest extends TestCase
             'mainGoal' => 'Make friends',
             'email' => 'john@example.com',
             'password' => 'password123',
+            'password_confirmation' => 'password123',
             'authProvider' => 'email',
         ]);
 
@@ -284,6 +293,7 @@ class RegistrationControllerTest extends TestCase
             'mainGoal' => 'Make friends',
             'email' => 'john@example.com',
             'password' => 'password123',
+            'password_confirmation' => 'password123',
             'authProvider' => 'email',
         ]);
 
@@ -330,6 +340,7 @@ class RegistrationControllerTest extends TestCase
             'mainGoal' => 'Make friends',
             'email' => 'john@example.com',
             'password' => 'password123',
+            'password_confirmation' => 'password123',
             'authProvider' => 'invalid_provider',
         ]);
 
@@ -342,13 +353,34 @@ class RegistrationControllerTest extends TestCase
      */
     public function test_search_facilities()
     {
+        Http::fake([
+            'https://maps.googleapis.com/maps/api/geocode/json*' => Http::response([
+                'status' => 'OK',
+                'results' => [[
+                    'formatted_address' => 'London, UK',
+                    'address_components' => [
+                        ['long_name' => 'London', 'types' => ['locality']],
+                    ],
+                    'geometry' => ['location' => ['lat' => 51.5, 'lng' => -0.12]],
+                ]],
+            ], 200),
+            'https://maps.googleapis.com/maps/api/place/nearbysearch/json*' => Http::response([
+                'status' => 'OK',
+                'results' => [[
+                    'place_id' => 'place-1',
+                    'name' => 'Tennis Club',
+                    'vicinity' => 'London',
+                    'types' => ['gym'],
+                    'geometry' => ['location' => ['lat' => 51.5, 'lng' => -0.12]],
+                ]],
+            ], 200),
+        ]);
+
         $response = $this->postJson('/api/registration/facilities/search', [
             'location' => 'London, UK',
             'radius' => 5,
         ]);
 
-        // This might return 503 if Google Maps service is not configured
-        // or 200 if it's working
         $response->assertStatus(200)
             ->assertJsonStructure([
                 'success',

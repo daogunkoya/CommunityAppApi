@@ -10,4 +10,3 @@ Route::middleware('auth:api')->prefix('communities')->group(function () {
     Route::get('/primary', [CommunityController::class, 'getPrimaryCommunity']);
     Route::get('/{communityId}/stats', [CommunityController::class, 'getCommunityStats']);
 });
-

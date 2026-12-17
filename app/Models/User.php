@@ -6,12 +6,12 @@ namespace App\Models;
 
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
-use Illuminate\Foundation\Auth\User as Authenticatable;
-use Illuminate\Notifications\Notifiable;
-use Laravel\Passport\HasApiTokens;
-use Illuminate\Support\Str;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Str;
+use Laravel\Passport\HasApiTokens;
 
 class User extends Authenticatable implements MustVerifyEmail
 {
@@ -70,7 +70,7 @@ class User extends Authenticatable implements MustVerifyEmail
         'full_address',
         'short_address',
         'community_location',
-        'last_seen_formatted'
+        'last_seen_formatted',
     ];
 
     /**
@@ -107,6 +107,19 @@ class User extends Authenticatable implements MustVerifyEmail
         ];
     }
 
+    protected static function booted(): void
+    {
+        static::updating(function (User $user): void {
+            if ($user->isDirty('is_active') && $user->is_active === false) {
+                $user->revokeAllAccessTokens();
+            }
+        });
+
+        static::deleting(function (User $user): void {
+            $user->revokeAllAccessTokens();
+        });
+    }
+
     /**
      * Get the user's full name.
      */
@@ -120,7 +133,7 @@ class User extends Authenticatable implements MustVerifyEmail
      */
     public function getProfilePictureAttribute($value): ?string
     {
-        if (!$value) {
+        if (! $value) {
             return null;
         }
 
@@ -130,7 +143,7 @@ class User extends Authenticatable implements MustVerifyEmail
         }
 
         // Use config('app.url') since request()->getSchemeAndHttpHost() fails behind reverse proxies unconfigured in TrustProxies
-        return rtrim(config('app.url'), '/') . '/storage/' . ltrim($value, '/');
+        return rtrim(config('app.url'), '/').'/storage/'.ltrim($value, '/');
     }
 
     /**
@@ -138,12 +151,13 @@ class User extends Authenticatable implements MustVerifyEmail
      */
     public function getAgeAttribute(): ?int
     {
-        if (!$this->date_of_birth) {
+        if (! $this->date_of_birth) {
             return null;
         }
 
         /** @var \Carbon\Carbon|null $dob */
         $dob = $this->date_of_birth;
+
         return (int) $dob?->diffInYears(now());
     }
 
@@ -165,6 +179,7 @@ class User extends Authenticatable implements MustVerifyEmail
             'email_verification_token' => $token,
             'email_verification_sent_at' => now(),
         ]);
+
         return $token;
     }
 
@@ -213,8 +228,9 @@ class User extends Authenticatable implements MustVerifyEmail
             $this->city,
             $this->state,
             $this->postal_code,
-            $this->country
+            $this->country,
         ]);
+
         return implode(', ', $parts);
     }
 
@@ -224,6 +240,7 @@ class User extends Authenticatable implements MustVerifyEmail
     public function getShortAddressAttribute(): string
     {
         $parts = array_filter([$this->city, $this->state, $this->country]);
+
         return implode(', ', $parts);
     }
 
@@ -246,8 +263,12 @@ class User extends Authenticatable implements MustVerifyEmail
     /**
      * Scope to get users by community.
      */
-    public function scopeByCommunity($query, string $communityName, ?string $city = null, ?string $state = null)
+    public function scopeByCommunity($query, ?string $communityName, ?string $city = null, ?string $state = null)
     {
+        if ($communityName === null || $communityName === '') {
+            return $query->whereRaw('0 = 1');
+        }
+
         $query->where('community_name', $communityName);
 
         if ($city) {
@@ -268,13 +289,12 @@ class User extends Authenticatable implements MustVerifyEmail
     {
         $earthRadius = 6371; // Earth's radius in kilometers
 
-        return $query->selectRaw("
-                *,
-                ({$earthRadius} * acos(cos(radians(?)) * cos(radians(latitude)) * cos(radians(longitude) - radians(?)) + sin(radians(?)) * sin(radians(latitude)))) AS distance
-            ", [$latitude, $longitude, $latitude])
+        $distance = "({$earthRadius} * acos(cos(radians(?)) * cos(radians(latitude)) * cos(radians(longitude) - radians(?)) + sin(radians(?)) * sin(radians(latitude))))";
+
+        return $query->selectRaw("users.*, {$distance} AS distance", [$latitude, $longitude, $latitude])
             ->whereNotNull('latitude')
             ->whereNotNull('longitude')
-            ->having('distance', '<=', $radiusKm)
+            ->whereRaw("{$distance} <= ?", [$latitude, $longitude, $latitude, $radiusKm])
             ->orderBy('distance');
     }
 
@@ -283,7 +303,7 @@ class User extends Authenticatable implements MustVerifyEmail
      */
     public function getNearbyUsers(float $radiusKm = 10): \Illuminate\Database\Eloquent\Collection
     {
-        if (!$this->latitude || !$this->longitude) {
+        if (! $this->latitude || ! $this->longitude) {
             return collect();
         }
 
@@ -316,6 +336,7 @@ class User extends Authenticatable implements MustVerifyEmail
     {
         return $this->hasMany(NotificationPreference::class);
     }
+
     public function verifyEmail(string $token): bool
     {
         if ($this->email_verification_token === $token) {
@@ -324,8 +345,10 @@ class User extends Authenticatable implements MustVerifyEmail
                 'email_verification_token' => null,
                 'email_verification_sent_at' => null,
             ]);
+
             return true;
         }
+
         return false;
     }
 
@@ -334,7 +357,7 @@ class User extends Authenticatable implements MustVerifyEmail
      */
     public function isEmailVerificationTokenExpired(): bool
     {
-        if (!$this->email_verification_sent_at) {
+        if (! $this->email_verification_sent_at) {
             return true;
         }
 
@@ -388,7 +411,7 @@ class User extends Authenticatable implements MustVerifyEmail
      */
     public function getLastSeenFormattedAttribute(): string
     {
-        if (!$this->last_seen_at) {
+        if (! $this->last_seen_at) {
             return 'Never';
         }
 
@@ -398,9 +421,9 @@ class User extends Authenticatable implements MustVerifyEmail
         if ($diff < 1) {
             return 'Just now';
         } elseif ($diff < 60) {
-            return $diff . 'm ago';
+            return $diff.'m ago';
         } elseif ($diff < 1440) { // 24 hours
-            return abs(now()->diffInHours($this->last_seen_at)) . 'h ago';
+            return abs(now()->diffInHours($this->last_seen_at)).'h ago';
         } else {
             return $this->last_seen_at->format('M j, Y');
         }
@@ -413,7 +436,78 @@ class User extends Authenticatable implements MustVerifyEmail
 
     public function joinedEvents()
     {
-        return $this->belongsToMany(GameEvent::class, 'game_event_user')->withTimestamps();
+        return $this->belongsToMany(GameEvent::class, 'game_event_participants')
+            ->withPivot('is_waiting')
+            ->withTimestamps();
+    }
+
+    public function currentAccessTokenId(): ?string
+    {
+        $token = $this->token();
+        if (! $token) {
+            return null;
+        }
+
+        $id = $token->oauth_access_token_id ?? null;
+
+        return $id ? (string) $id : null;
+    }
+
+    public function revokeCurrentAccessToken(): void
+    {
+        $token = $this->token();
+        if ($token && method_exists($token, 'revoke')) {
+            $token->revoke();
+        }
+
+        $id = $this->currentAccessTokenId();
+        if ($id) {
+            $this->revokeRefreshTokens([$id]);
+        }
+    }
+
+    public function revokeOtherAccessTokens(): void
+    {
+        $currentId = $this->currentAccessTokenId();
+        $ids = $this->tokens()->pluck('id')->map(fn ($id) => (string) $id);
+        if ($currentId) {
+            $ids = $ids->reject(fn ($id) => $id === $currentId)->values();
+        }
+
+        $this->revokeAccessTokenIds($ids->all());
+    }
+
+    public function revokeAllAccessTokens(): void
+    {
+        $this->revokeAccessTokenIds($this->tokens()->pluck('id')->all());
+    }
+
+    /**
+     * @param  array<int, string>  $ids
+     */
+    public function revokeAccessTokenIds(array $ids): void
+    {
+        $ids = array_values(array_filter($ids, fn ($id) => $id !== null && $id !== ''));
+        if ($ids === []) {
+            return;
+        }
+
+        $this->tokens()->whereIn('id', $ids)->update(['revoked' => true]);
+        $this->revokeRefreshTokens($ids);
+    }
+
+    /**
+     * @param  array<int, string>  $accessTokenIds
+     */
+    private function revokeRefreshTokens(array $accessTokenIds): void
+    {
+        if ($accessTokenIds === []) {
+            return;
+        }
+
+        \Laravel\Passport\Passport::refreshToken()->newQuery()
+            ->whereIn('access_token_id', $accessTokenIds)
+            ->update(['revoked' => true]);
     }
 
     /**
@@ -431,6 +525,7 @@ class User extends Authenticatable implements MustVerifyEmail
     {
         return $this->hasMany(UserPreferredFacility::class);
     }
+
     public function reports()
     {
         return $this->hasMany(Report::class);

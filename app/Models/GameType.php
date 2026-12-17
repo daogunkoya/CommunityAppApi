@@ -18,7 +18,7 @@ class GameType extends Model
         'name',
         'description',
         'icon_path',
-        'color'
+        'color',
     ];
 
     public function usersInterested()
@@ -43,6 +43,6 @@ class GameType extends Model
 
     public function participants()
     {
-        return $this->belongsToMany(User::class, 'game_event_user')->withTimestamps();
+        return $this->belongsToMany(User::class, 'game_event_participants')->withTimestamps();
     }
 }

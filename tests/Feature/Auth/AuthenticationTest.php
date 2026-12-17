@@ -1,13 +1,11 @@
 <?php
 
-use App\Models\User;
-use App\Models\GameType;
 use App\Enums\AuthType;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Str;
-use Laravel\Passport\Passport;
-
+use App\Models\GameType;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
+use Laravel\Passport\Passport;
 
 uses(RefreshDatabase::class);
 
@@ -26,6 +24,7 @@ test('user can register successfully', function () {
         'last_name' => 'User',
         'email' => 'test@example.com',
         'password' => 'password123',
+        'password_confirmation' => 'password123',
         'authProvider' => 'email',
         'selectedSports' => [$gameType->id],
         'skillLevels' => [$gameType->id => 'beginner'],
@@ -40,14 +39,14 @@ test('user can register successfully', function () {
             'success',
             'data' => [
                 'user' => ['id', 'email', 'first_name', 'last_name'],
-                'token'
-            ]
+                'token',
+            ],
         ]);
 
     $this->assertDatabaseHas('users', [
         'email' => 'test@example.com',
         'first_name' => 'Test',
-        'last_name' => 'User'
+        'last_name' => 'User',
     ]);
 });
 
@@ -76,8 +75,8 @@ test('user can login with valid credentials', function () {
             'success',
             'data' => [
                 'user',
-                'token'
-            ]
+                'token',
+            ],
         ]);
 });
 
@@ -112,7 +111,7 @@ test('user cannot login with unverified email', function () {
     $response->assertStatus(403)
         ->assertJson([
             'success' => false,
-            'requires_verification' => true
+            'requires_verification' => true,
         ]);
 });
 
@@ -145,7 +144,7 @@ test('unified auth allows email login', function () {
         'credentials' => [
             'email' => 'unified@example.com',
             'password' => 'password123',
-        ]
+        ],
     ]);
 
     $response->assertStatus(200)
@@ -155,7 +154,7 @@ test('unified auth allows email login', function () {
 test('unified auth validation error', function () {
     $response = $this->postJson('/api/auth', [
         'auth_type' => 1,
-        'credentials' => [] // Missing email/password
+        'credentials' => [], // Missing email/password
     ]);
 
     $response->assertStatus(422);
@@ -186,8 +185,8 @@ test('authenticated user can get current user profile', function () {
         ->assertJsonStructure([
             'success',
             'data' => [
-                'user' => ['id', 'email', 'first_name', 'last_name']
-            ]
+                'user' => ['id', 'email', 'first_name', 'last_name'],
+            ],
         ])
         ->assertJsonPath('data.user.id', $user->id);
 });

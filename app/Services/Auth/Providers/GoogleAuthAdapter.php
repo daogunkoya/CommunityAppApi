@@ -5,12 +5,12 @@ declare(strict_types=1);
 namespace App\Services\Auth\Providers;
 
 use App\Contracts\AuthProviderInterface;
-use App\Services\Auth\AuthResult;
 use App\Models\User;
+use App\Services\Auth\AuthResult;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 class GoogleAuthAdapter implements AuthProviderInterface
 {
@@ -21,7 +21,7 @@ class GoogleAuthAdapter implements AuthProviderInterface
         $this->googleClientIds = array_filter([
             config('services.google.client_id'),
             config('services.google.ios_client_id'),
-            config('services.google.android_client_id')
+            config('services.google.android_client_id'),
         ]);
 
         if (empty($this->googleClientIds)) {
@@ -33,7 +33,7 @@ class GoogleAuthAdapter implements AuthProviderInterface
     {
         try {
             // Validate credentials
-            if (!isset($credentials['access_token']) || !isset($credentials['provider_id'])) {
+            if (! isset($credentials['access_token']) || ! isset($credentials['provider_id'])) {
                 return AuthResult::failure('Access token and provider ID are required');
             }
 
@@ -43,7 +43,7 @@ class GoogleAuthAdapter implements AuthProviderInterface
 
             // Verify the Google ID token and extract user info
             $userInfo = $this->verifyAndExtractUserInfo($idToken);
-            if (!$userInfo) {
+            if (! $userInfo) {
                 return AuthResult::failure('Invalid Google authentication token');
             }
 
@@ -59,7 +59,7 @@ class GoogleAuthAdapter implements AuthProviderInterface
                 ->where('auth_provider_id', $googleUserId)
                 ->first();
 
-            if (!$user) {
+            if (! $user) {
                 // Check if user exists by email
                 $user = User::where('email', $email)->first();
 
@@ -80,10 +80,17 @@ class GoogleAuthAdapter implements AuthProviderInterface
                         'auth_provider' => 'google',
                         'auth_provider_id' => $googleUserId,
                         'profile_picture' => $profilePicture,
-                        'email_verified_at' => now(), // Social users are pre-verified
                         'is_active' => true,
                     ]);
                 }
+            }
+
+            if (self::googleConfirmedEmail($userInfo) && ! $user->email_verified_at) {
+                $user->forceFill(['email_verified_at' => now()])->save();
+            }
+
+            if (! $user->email_verified_at) {
+                return AuthResult::failure('Google did not confirm this email address.');
             }
 
             // Update last login
@@ -95,8 +102,9 @@ class GoogleAuthAdapter implements AuthProviderInterface
 
             return AuthResult::success($user, $token);
         } catch (\Exception $e) {
-            Log::error('Google authentication error: ' . $e->getMessage());
-            return AuthResult::failure('Google authentication failed: ' . $e->getMessage());
+            Log::error('Google authentication error: '.$e->getMessage());
+
+            return AuthResult::failure('Google authentication failed: '.$e->getMessage());
         }
     }
 
@@ -106,10 +114,12 @@ class GoogleAuthAdapter implements AuthProviderInterface
         if ($this->isLocalOrAllowsDemoTokens()) {
             if (str_starts_with($token, 'demo_google_access_token_')) {
                 Log::info('Accepting demo Google token for local testing');
+
                 return true;
             }
             if (str_starts_with($token, 'mock_google_token_')) {
                 Log::info('Accepting mock Google token for local testing');
+
                 return true;
             }
         }
@@ -117,7 +127,7 @@ class GoogleAuthAdapter implements AuthProviderInterface
         try {
             // For production: Verify with Google's servers
             $response = Http::get('https://oauth2.googleapis.com/tokeninfo', [
-                'access_token' => $token
+                'access_token' => $token,
             ]);
 
             if ($response->successful()) {
@@ -126,28 +136,36 @@ class GoogleAuthAdapter implements AuthProviderInterface
                 // Verify audience (client ID)
                 if (isset($tokenInfo['aud']) && in_array($tokenInfo['aud'], $this->googleClientIds)) {
                     Log::info('Google token verified successfully');
+
                     return true;
                 }
 
                 Log::warning('Google token verification failed: wrong audience', [
                     'expected' => implode(', ', $this->googleClientIds),
-                    'received' => $tokenInfo['aud'] ?? 'unknown'
+                    'received' => $tokenInfo['aud'] ?? 'unknown',
                 ]);
+
                 return false;
             }
 
             Log::warning('Failed to verify Google token with Google servers');
+
             return false;
 
         } catch (\Exception $e) {
-            Log::error('Google token verification error: ' . $e->getMessage());
+            Log::error('Google token verification error: '.$e->getMessage());
+
             return false;
         }
     }
 
-    /**
-     * Verify Google ID token and extract user information
-     */
+    public static function googleConfirmedEmail(array $info): bool
+    {
+        $claim = $info['email_verified'] ?? $info['verified_email'] ?? null;
+
+        return $claim === true || $claim === 1 || $claim === '1' || $claim === 'true';
+    }
+
     private function isLocalOrAllowsDemoTokens(): bool
     {
         return config('app.env') === 'local'
@@ -160,22 +178,26 @@ class GoogleAuthAdapter implements AuthProviderInterface
         if ($this->isLocalOrAllowsDemoTokens()) {
             if (str_starts_with($idToken, 'demo_google_access_token_')) {
                 Log::info('Accepting demo Google token for local testing');
+
                 return [
                     'sub' => 'demo_google_user_123',
                     'email' => 'demo@example.com',
                     'given_name' => 'Demo',
                     'family_name' => 'User',
                     'picture' => null,
+                    'email_verified' => true,
                 ];
             }
             if (str_starts_with($idToken, 'mock_google_token_')) {
                 Log::info('Accepting mock Google ID token for local testing');
+
                 return [
                     'sub' => 'mock_google_user_id',
                     'email' => 'test@example.com',
                     'given_name' => 'Test',
                     'family_name' => 'User',
                     'picture' => null,
+                    'email_verified' => true,
                 ];
             }
         }
@@ -185,19 +207,21 @@ class GoogleAuthAdapter implements AuthProviderInterface
             $tokenParts = explode('.', $idToken);
             if (count($tokenParts) !== 3) {
                 Log::warning('Invalid JWT token format');
+
                 return null;
             }
 
             $payload = json_decode(base64_decode($tokenParts[1]), true);
-            if (!$payload) {
+            if (! $payload) {
                 Log::warning('Invalid JWT payload');
+
                 return null;
             }
 
             // For Google One Tap ID tokens, we need to verify with Google's tokeninfo endpoint for ID tokens
             // This is different from access tokens
             $response = Http::get('https://oauth2.googleapis.com/tokeninfo', [
-                'id_token' => $idToken
+                'id_token' => $idToken,
             ]);
 
             if ($response->successful()) {
@@ -206,28 +230,33 @@ class GoogleAuthAdapter implements AuthProviderInterface
                 // Verify audience (client ID)
                 if (isset($tokenInfo['aud']) && in_array($tokenInfo['aud'], $this->googleClientIds)) {
                     Log::info('Google ID token verified successfully');
+
                     // Extract user information from the payload
                     return [
-                        'sub' => $payload['sub'] ?? null,
-                        'email' => $payload['email'] ?? null,
+                        'sub' => $tokenInfo['sub'] ?? $payload['sub'] ?? null,
+                        'email' => $tokenInfo['email'] ?? $payload['email'] ?? null,
                         'given_name' => $payload['given_name'] ?? null,
                         'family_name' => $payload['family_name'] ?? null,
                         'picture' => $payload['picture'] ?? null,
+                        'email_verified' => $tokenInfo['email_verified'] ?? $payload['email_verified'] ?? null,
                     ];
                 }
 
                 Log::warning('Google ID token verification failed: wrong audience', [
                     'expected' => implode(', ', $this->googleClientIds),
-                    'received' => $tokenInfo['aud'] ?? 'unknown'
+                    'received' => $tokenInfo['aud'] ?? 'unknown',
                 ]);
+
                 return null;
             }
 
             Log::warning('Failed to verify Google ID token with Google servers');
+
             return null;
 
         } catch (\Exception $e) {
-            Log::error('Google ID token verification error: ' . $e->getMessage());
+            Log::error('Google ID token verification error: '.$e->getMessage());
+
             return null;
         }
     }
@@ -236,7 +265,7 @@ class GoogleAuthAdapter implements AuthProviderInterface
     {
         try {
             $response = Http::withHeaders([
-                'Authorization' => 'Bearer ' . $token
+                'Authorization' => 'Bearer '.$token,
             ])->get('https://www.googleapis.com/oauth2/v2/userinfo');
 
             if ($response->successful()) {
@@ -245,11 +274,13 @@ class GoogleAuthAdapter implements AuthProviderInterface
 
             Log::warning('Failed to get Google user info', [
                 'status' => $response->status(),
-                'response' => $response->body()
+                'response' => $response->body(),
             ]);
+
             return [];
         } catch (\Exception $e) {
-            Log::error('Google user info error: ' . $e->getMessage());
+            Log::error('Google user info error: '.$e->getMessage());
+
             return [];
         }
     }

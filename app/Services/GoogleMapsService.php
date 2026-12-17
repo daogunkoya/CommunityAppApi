@@ -10,11 +10,12 @@ use Illuminate\Support\Facades\Log;
 class GoogleMapsService
 {
     private string $apiKey;
+
     private string $baseUrl = 'https://maps.googleapis.com/maps/api';
 
     public function __construct()
     {
-        $this->apiKey = config('services.google.maps_api_key');
+        $this->apiKey = (string) config('services.google.maps_api_key', '');
     }
 
     /**
@@ -31,7 +32,7 @@ class GoogleMapsService
             if ($response->successful()) {
                 $data = $response->json();
 
-                if ($data['status'] === 'OK' && !empty($data['results'])) {
+                if ($data['status'] === 'OK' && ! empty($data['results'])) {
                     return $this->parseGeocodeResult($data['results'][0]);
                 }
             }
@@ -66,7 +67,7 @@ class GoogleMapsService
             if ($response->successful()) {
                 $data = $response->json();
 
-                if ($data['status'] === 'OK' && !empty($data['results'])) {
+                if ($data['status'] === 'OK' && ! empty($data['results'])) {
                     return $this->parseGeocodeResult($data['results'][0]);
                 }
             }
@@ -113,7 +114,7 @@ class GoogleMapsService
             $value = $component['long_name'];
 
             if (in_array('street_number', $types) || in_array('route', $types)) {
-                $location['address'] = $location['address'] ? $location['address'] . ' ' . $value : $value;
+                $location['address'] = $location['address'] ? $location['address'].' '.$value : $value;
             } elseif (in_array('locality', $types) || in_array('postal_town', $types)) {
                 $location['city'] = $value;
             } elseif (in_array('administrative_area_level_1', $types)) {
@@ -128,7 +129,7 @@ class GoogleMapsService
                 $location['community_name'] = $value;
             } elseif (in_array('administrative_area_level_2', $types)) {
                 // Use administrative_area_level_2 as borough if no sublocality
-                if (!$location['borough']) {
+                if (! $location['borough']) {
                     $location['borough'] = $value;
                 }
             }
@@ -173,10 +174,10 @@ class GoogleMapsService
         }
     }
 
-        /**
+    /**
      * Search for places by text query.
      */
-    public function searchPlaces(string $query, string $type = 'address', string $location = null): array
+    public function searchPlaces(string $query, string $type = 'address', ?string $location = null): array
     {
         try {
             // For postcode searches, use geocoding API instead of places API
@@ -233,7 +234,7 @@ class GoogleMapsService
         }
     }
 
-            /**
+    /**
      * Search by postcode using geocoding API.
      */
     public function searchByPostcode(string $postcode): array
@@ -243,14 +244,14 @@ class GoogleMapsService
 
             // First, get the postcode area coordinates
             $geocodeResponse = Http::get("{$this->baseUrl}/geocode/json", [
-                'address' => $postcode . ', UK',
+                'address' => $postcode.', UK',
                 'key' => $this->apiKey,
             ]);
 
             if ($geocodeResponse->successful()) {
                 $geocodeData = $geocodeResponse->json();
 
-                if ($geocodeData['status'] === 'OK' && !empty($geocodeData['results'])) {
+                if ($geocodeData['status'] === 'OK' && ! empty($geocodeData['results'])) {
                     $postcodeResult = $geocodeData['results'][0];
                     $location = $postcodeResult['geometry']['location'];
                     $latitude = $location['lat'];
@@ -275,7 +276,7 @@ class GoogleMapsService
                         $houseNumbers = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30];
 
                         foreach ($houseNumbers as $number) {
-                            $addressQuery = $number . ' ' . $streetName . ', ' . $postcode . ', UK';
+                            $addressQuery = $number.' '.$streetName.', '.$postcode.', UK';
 
                             $houseResponse = Http::get("{$this->baseUrl}/geocode/json", [
                                 'address' => $addressQuery,
@@ -284,7 +285,7 @@ class GoogleMapsService
 
                             if ($houseResponse->successful()) {
                                 $houseData = $houseResponse->json();
-                                if ($houseData['status'] === 'OK' && !empty($houseData['results'])) {
+                                if ($houseData['status'] === 'OK' && ! empty($houseData['results'])) {
                                     foreach ($houseData['results'] as $result) {
                                         $formattedAddress = $result['formatted_address'];
 
@@ -301,10 +302,10 @@ class GoogleMapsService
                                                 }
                                             }
 
-                                            if (!$isDuplicate) {
+                                            if (! $isDuplicate) {
                                                 $results[] = [
                                                     'place_id' => $result['place_id'],
-                                                    'name' => $number . ' ' . $streetName,
+                                                    'name' => $number.' '.$streetName,
                                                     'formatted_address' => $houseLocationData['formatted_address'],
                                                     'latitude' => $houseLocationData['latitude'],
                                                     'longitude' => $houseLocationData['longitude'],
@@ -328,7 +329,7 @@ class GoogleMapsService
                         $commonStreets = ['High Street', 'Main Street', 'Church Street', 'Station Road'];
 
                         foreach ($commonStreets as $street) {
-                            $streetQuery = $street . ' ' . $postcode;
+                            $streetQuery = $street.' '.$postcode;
                             $streetResponse = Http::get("{$this->baseUrl}/place/textsearch/json", [
                                 'query' => $streetQuery,
                                 'location' => "{$latitude},{$longitude}",
@@ -351,7 +352,7 @@ class GoogleMapsService
                                                 }
                                             }
 
-                                            if (!$isDuplicate) {
+                                            if (! $isDuplicate) {
                                                 $results[] = [
                                                     'place_id' => $place['place_id'],
                                                     'name' => $place['name'] ?? 'Address',
@@ -391,6 +392,7 @@ class GoogleMapsService
                 return $component['long_name'];
             }
         }
+
         return null;
     }
 
@@ -416,7 +418,7 @@ class GoogleMapsService
     /**
      * Get nearby places within a radius.
      */
-    public function getNearbyPlaces(float $latitude, float $longitude, string $type = null, int $radius = 5000): array
+    public function getNearbyPlaces(float $latitude, float $longitude, ?string $type = null, int $radius = 5000): array
     {
         try {
             $params = [

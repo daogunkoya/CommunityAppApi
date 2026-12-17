@@ -14,7 +14,7 @@ class CorsMiddleware
      * When true, allow any origin and any headers (e.g. for mobile apps / fixing request issues).
      * When false, only allow configured origins (better for production web).
      */
-    protected bool $allowAllOrigins = true;
+    protected bool $allowAllOrigins = false;
 
     /**
      * Handle an incoming request.
@@ -39,7 +39,7 @@ class CorsMiddleware
             'https://matchgrinder.com',
             'https://www.matchgrinder.com',
             'http://matchgrinder.com',
-            'http://www.matchgrinder.com'
+            'http://www.matchgrinder.com',
         ];
 
         $origin = $request->header('Origin');
@@ -56,7 +56,7 @@ class CorsMiddleware
         );
 
         // Check if request is from TestFlight or production iOS app (no Origin header)
-        $isMobileApp = !$origin || str_contains($userAgent, 'TestFlight') ||
+        $isMobileApp = ! $origin || str_contains($userAgent, 'TestFlight') ||
             str_contains($userAgent, 'MatchGrinder') ||
             str_contains($userAgent, 'com.matchgrinder.mobile');
 
@@ -76,8 +76,7 @@ class CorsMiddleware
         }
 
         $response->headers->set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS, PATCH');
-        // Allow any header so mobile apps and clients can send what they need
-        $response->headers->set('Access-Control-Allow-Headers', '*');
+        $response->headers->set('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, Accept, Origin, X-Auth-Token');
         $response->headers->set('Access-Control-Max-Age', '86400');
 
         return $response;
