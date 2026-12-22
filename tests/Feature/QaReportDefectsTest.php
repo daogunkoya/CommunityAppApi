@@ -14,8 +14,11 @@ use App\Notifications\TournamentCancelledNotification;
 use App\Notifications\TournamentUpdatedNotification;
 use App\Services\Auth\Providers\GoogleAuthAdapter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Schema;
 use Laravel\Passport\Passport;
 use Tests\TestCase;
 
@@ -1061,6 +1064,191 @@ class QaReportDefectsTest extends TestCase
             'conversation_id' => $fakeChat->id,
             'user_id' => $player->id,
         ]);
+    }
+
+    public function test_tournament_chat_retag_migration_requires_organiser_and_exact_name(): void
+    {
+        Log::spy();
+
+        $organiser = User::factory()->create();
+        $stranger = User::factory()->create();
+
+        $matched = Tournament::factory()->create([
+            'organiser_id' => $organiser->id,
+            'name' => 'Match Cup',
+        ]);
+        $official = Conversation::create([
+            'type' => 'group',
+            'name' => 'Match Cup - Tournament Chat',
+            'context_id' => $matched->id,
+        ]);
+        $official->participants()->attach($organiser->id);
+        $fakeWithoutOrganiser = Conversation::create([
+            'type' => 'group',
+            'name' => 'Match Cup - Tournament Chat',
+            'context_id' => $matched->id,
+        ]);
+        $fakeWithoutOrganiser->participants()->attach($stranger->id);
+        $fakeMismatchedName = Conversation::create([
+            'type' => 'group',
+            'name' => 'Friends Cup - Tournament Chat',
+            'context_id' => $matched->id,
+        ]);
+        $fakeMismatchedName->participants()->attach($organiser->id);
+
+        $renamed = Tournament::factory()->create([
+            'organiser_id' => $organiser->id,
+            'name' => 'Renamed Cup',
+        ]);
+        $renamedOfficial = Conversation::create([
+            'type' => 'group',
+            'name' => 'Old Cup - Tournament Chat',
+            'context_id' => $renamed->id,
+        ]);
+        $renamedOfficial->participants()->attach($organiser->id);
+        $renamedFake = Conversation::create([
+            'type' => 'group',
+            'name' => 'Renamed Cup - Tournament Chat',
+            'context_id' => $renamed->id,
+        ]);
+        $renamedFake->participants()->attach($stranger->id);
+
+        $ambiguous = Tournament::factory()->create([
+            'organiser_id' => $organiser->id,
+            'name' => 'Twin Cup',
+        ]);
+        $firstTwin = Conversation::create([
+            'type' => 'group',
+            'name' => 'Twin Cup - Tournament Chat',
+            'context_id' => $ambiguous->id,
+        ]);
+        $firstTwin->participants()->attach($organiser->id);
+        $secondTwin = Conversation::create([
+            'type' => 'group',
+            'name' => 'Twin Cup - Tournament Chat',
+            'context_id' => $ambiguous->id,
+        ]);
+        $secondTwin->participants()->attach($organiser->id);
+
+        $migration = require database_path('migrations/2026_12_22_100000_mark_official_tournament_chats.php');
+        $migration->up();
+
+        $this->assertDatabaseHas('conversations', [
+            'id' => $official->id,
+            'type' => 'tournament',
+        ]);
+        $this->assertDatabaseHas('conversations', [
+            'id' => $fakeWithoutOrganiser->id,
+            'type' => 'group',
+        ]);
+        $this->assertDatabaseHas('conversations', [
+            'id' => $fakeMismatchedName->id,
+            'type' => 'group',
+        ]);
+        $this->assertDatabaseHas('conversations', [
+            'id' => $renamedOfficial->id,
+            'type' => 'group',
+        ]);
+        $this->assertDatabaseHas('conversations', [
+            'id' => $renamedFake->id,
+            'type' => 'group',
+        ]);
+        $this->assertDatabaseHas('conversations', [
+            'id' => $firstTwin->id,
+            'type' => 'group',
+        ]);
+        $this->assertDatabaseHas('conversations', [
+            'id' => $secondTwin->id,
+            'type' => 'group',
+        ]);
+        $this->assertTrue(
+            Schema::hasTable('schema_change_log')
+            && DB::table('schema_change_log')
+                ->where('migration', '2026_12_22_100000_mark_official_tournament_chats')
+                ->where('column_key', 'conversations.'.$official->id)
+                ->exists()
+        );
+
+        Log::shouldHaveReceived('warning')->withArgs(function ($message, $context) use ($renamed, $ambiguous) {
+            return $message === 'Skipped tournament chat retag for manual review'
+                && in_array($context['tournament_id'] ?? null, [$renamed->id, $ambiguous->id], true);
+        })->atLeast()->once();
+    }
+
+    public function test_tournament_chat_retag_migration_down_reverts_only_rows_up_changed(): void
+    {
+        $organiser = User::factory()->create();
+
+        $preExistingTournament = Tournament::factory()->create([
+            'organiser_id' => $organiser->id,
+            'name' => 'Already Marked Cup',
+        ]);
+        $preExisting = Conversation::create([
+            'type' => 'tournament',
+            'name' => 'Already Marked Cup - Tournament Chat',
+            'context_id' => $preExistingTournament->id,
+        ]);
+        $preExisting->participants()->attach($organiser->id);
+
+        $legacyTournament = Tournament::factory()->create([
+            'organiser_id' => $organiser->id,
+            'name' => 'Legacy Cup',
+        ]);
+        $legacyOfficial = Conversation::create([
+            'type' => 'group',
+            'name' => 'Legacy Cup - Tournament Chat',
+            'context_id' => $legacyTournament->id,
+        ]);
+        $legacyOfficial->participants()->attach($organiser->id);
+        $legacyFake = Conversation::create([
+            'type' => 'group',
+            'name' => 'Legacy Cup - Tournament Chat',
+            'context_id' => $legacyTournament->id,
+        ]);
+
+        $migration = require database_path('migrations/2026_12_22_100000_mark_official_tournament_chats.php');
+        $migration->up();
+
+        $this->assertDatabaseHas('conversations', [
+            'id' => $legacyOfficial->id,
+            'type' => 'tournament',
+        ]);
+
+        $postDeployTournament = Tournament::factory()->create([
+            'organiser_id' => $organiser->id,
+            'name' => 'Post Deploy Cup',
+        ]);
+        $postDeploy = Conversation::create([
+            'type' => 'tournament',
+            'name' => 'Post Deploy Cup - Tournament Chat',
+            'context_id' => $postDeployTournament->id,
+        ]);
+        $postDeploy->participants()->attach($organiser->id);
+
+        $migration->down();
+
+        $this->assertDatabaseHas('conversations', [
+            'id' => $legacyOfficial->id,
+            'type' => 'group',
+        ]);
+        $this->assertDatabaseHas('conversations', [
+            'id' => $legacyFake->id,
+            'type' => 'group',
+        ]);
+        $this->assertDatabaseHas('conversations', [
+            'id' => $preExisting->id,
+            'type' => 'tournament',
+        ]);
+        $this->assertDatabaseHas('conversations', [
+            'id' => $postDeploy->id,
+            'type' => 'tournament',
+        ]);
+        $this->assertFalse(
+            Schema::hasTable('schema_change_log')
+            && DB::table('schema_change_log')
+                ->where('migration', '2026_12_22_100000_mark_official_tournament_chats')
+                ->exists()
+        );
     }
 
     public function test_cancelled_tournament_returns_its_reason(): void
