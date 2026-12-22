@@ -414,7 +414,7 @@ class TournamentController extends Controller
                 ]);
 
                 $conversation = \App\Models\Conversation::create([
-                    'type' => 'group',
+                    'type' => 'tournament',
                     'name' => $tournament->name.' - Tournament Chat',
                     'context_id' => $tournament->id,
                 ]);
@@ -520,11 +520,10 @@ class TournamentController extends Controller
         }
 
         DB::transaction(function () use ($tournament) {
-            \App\Models\Conversation::query()
-                ->where('context_id', $tournament->id)
-                ->where('type', 'group')
-                ->where('name', 'like', '% - Tournament Chat')
-                ->delete();
+            $ownChat = $this->tournamentConversation($tournament);
+            if ($ownChat) {
+                $ownChat->delete();
+            }
 
             $tournament->delete();
         });
@@ -656,6 +655,32 @@ class TournamentController extends Controller
     }
 
     /**
+     * Official tournament chats use type=tournament and context_id=tournament id.
+     * Prefer the chat that already includes the organiser so a leftover fake row cannot win.
+     */
+    private function tournamentConversation(Tournament $tournament): ?\App\Models\Conversation
+    {
+        $owned = \App\Models\Conversation::query()
+            ->where('type', 'tournament')
+            ->where('context_id', $tournament->id)
+            ->whereHas('participants', function ($query) use ($tournament) {
+                $query->where('users.id', $tournament->organiser_id);
+            })
+            ->orderBy('id')
+            ->first();
+
+        if ($owned) {
+            return $owned;
+        }
+
+        return \App\Models\Conversation::query()
+            ->where('type', 'tournament')
+            ->where('context_id', $tournament->id)
+            ->orderBy('id')
+            ->first();
+    }
+
+    /**
      * Accept the documented API fields and the field names the web client sends.
      *
      * @return array<string, mixed>
@@ -762,14 +787,12 @@ class TournamentController extends Controller
                 'is_waiting' => $isWaiting,
             ]);
 
-            // Auto-add user to tournament conversation (create if missing for older tournaments)
-            $tournamentConversation = \App\Models\Conversation::where('type', 'group')
-                ->where('context_id', $tournament->id)
-                ->first();
+            // Auto-add user to the tournament's own chat (create if missing for older tournaments)
+            $tournamentConversation = $this->tournamentConversation($tournament);
 
             if (! $tournamentConversation) {
                 $tournamentConversation = \App\Models\Conversation::create([
-                    'type' => 'group',
+                    'type' => 'tournament',
                     'name' => $tournament->name.' - Tournament Chat',
                     'context_id' => $tournament->id,
                 ]);

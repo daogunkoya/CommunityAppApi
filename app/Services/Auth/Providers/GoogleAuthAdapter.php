@@ -47,6 +47,11 @@ class GoogleAuthAdapter implements AuthProviderInterface
                 return AuthResult::failure('Invalid Google authentication token');
             }
 
+            // Refuse unconfirmed Google emails before any user lookup, link, or create.
+            if (! self::googleConfirmedEmail($userInfo)) {
+                return AuthResult::failure('Google did not confirm this email address.');
+            }
+
             // Use extracted user info from ID token
             $email = $userInfo['email'] ?? $profile['email'] ?? '';
             $firstName = $userInfo['given_name'] ?? $profile['first_name'] ?? '';
@@ -85,12 +90,8 @@ class GoogleAuthAdapter implements AuthProviderInterface
                 }
             }
 
-            if (self::googleConfirmedEmail($userInfo) && ! $user->email_verified_at) {
-                $user->forceFill(['email_verified_at' => now()])->save();
-            }
-
             if (! $user->email_verified_at) {
-                return AuthResult::failure('Google did not confirm this email address.');
+                $user->forceFill(['email_verified_at' => now()])->save();
             }
 
             // Update last login

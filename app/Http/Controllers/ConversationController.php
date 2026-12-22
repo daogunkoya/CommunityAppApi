@@ -87,11 +87,11 @@ class ConversationController extends Controller
         try {
             $user = $request->user();
             $data = $request->validate([
-                'type' => 'required|in:direct,group,tournament,community',
+                'type' => 'required|in:direct,group,community',
                 'name' => 'nullable|string|max:255',
                 'participant_ids' => 'required_if:type,direct,group|array',
                 'participant_ids.*' => 'integer|exists:users,id',
-                'context_id' => 'required_if:type,tournament,community|integer',
+                'context_id' => 'required_if:type,community|prohibited_unless:type,community|integer',
             ]);
 
             // For direct conversations, check if one already exists
@@ -113,7 +113,7 @@ class ConversationController extends Controller
             $conversation = Conversation::create([
                 'type' => $data['type'],
                 'name' => $data['type'] === 'direct' ? null : ($data['name'] ?? 'Group Chat'),
-                'context_id' => $data['context_id'] ?? null,
+                'context_id' => $data['type'] === 'community' ? ($data['context_id'] ?? null) : null,
             ]);
 
             // Add participants
@@ -200,8 +200,8 @@ class ConversationController extends Controller
             }
         }
 
-        // For tournament conversations (group with context), return a sticky notice
-        if ($conversation->type === 'group' && $conversation->context_id) {
+        // For official tournament conversations, return a sticky notice
+        if ($conversation->type === 'tournament' && $conversation->context_id) {
             $stickyNotice = [
                 'line' => 'Welcome to the tournament chat!',
                 'guidelines' => [

@@ -765,6 +765,149 @@ class QaReportDefectsTest extends TestCase
             'redirect_uri' => 'https://matchgrinder.com/auth/google/callback',
         ])->assertStatus(403);
         $this->assertNull($unconfirmed->fresh()->email_verified_at);
+        $this->assertNotSame('google', $unconfirmed->fresh()->auth_provider?->value ?? $unconfirmed->fresh()->auth_provider);
+    }
+
+    public function test_google_sign_in_refuses_unconfirmed_email_before_linking_or_creating_users(): void
+    {
+        config([
+            'services.google.client_id' => 'test-client-id',
+            'services.google.client_secret' => 'test-client-secret',
+            'services.google.ios_client_id' => null,
+            'services.google.android_client_id' => null,
+            'app.accept_demo_auth_tokens' => false,
+        ]);
+
+        $verified = User::factory()->create([
+            'email' => 'already.verified@example.com',
+            'auth_provider' => 'email',
+            'auth_provider_id' => null,
+            'email_verified_at' => now(),
+        ]);
+
+        $existingConfirmed = User::factory()->create([
+            'email' => 'confirmed.existing@example.com',
+            'auth_provider' => 'email',
+            'email_verified_at' => now(),
+        ]);
+
+        $callbackEmail = 'already.verified@example.com';
+        $callbackSub = 'google-unconfirmed-callback';
+        Http::fake(function ($request) use (&$callbackEmail, &$callbackSub) {
+            $url = $request->url();
+            if (str_contains($url, 'oauth2.googleapis.com/tokeninfo')) {
+                $idToken = $request['id_token'] ?? '';
+                $parts = explode('.', (string) $idToken);
+                $payload = json_decode(base64_decode($parts[1] ?? ''), true) ?: [];
+
+                return Http::response([
+                    'aud' => 'test-client-id',
+                    'sub' => $payload['sub'] ?? null,
+                    'email' => $payload['email'] ?? null,
+                    'email_verified' => $payload['email_verified'] ?? false,
+                ], 200);
+            }
+            if (str_contains($url, 'oauth2.googleapis.com/token')) {
+                return Http::response([
+                    'access_token' => 'google-access-token',
+                    'token_type' => 'Bearer',
+                ], 200);
+            }
+            if (str_contains($url, 'googleapis.com/oauth2/v2/userinfo')) {
+                return Http::response([
+                    'id' => $callbackSub,
+                    'email' => $callbackEmail,
+                    'given_name' => 'Callback',
+                    'family_name' => 'User',
+                    'verified_email' => false,
+                ], 200);
+            }
+
+            return Http::response(['error' => 'unexpected'], 500);
+        });
+
+        $confirmedPayload = base64_encode(json_encode([
+            'sub' => 'google-confirmed-existing',
+            'email' => 'confirmed.existing@example.com',
+            'email_verified' => true,
+            'given_name' => 'Confirmed',
+            'family_name' => 'Existing',
+        ]));
+        $confirmed = (new GoogleAuthAdapter)->authenticate([
+            'access_token' => 'header.'.$confirmedPayload.'.signature',
+            'provider_id' => 'google-confirmed-existing',
+        ]);
+        $this->assertTrue($confirmed->isSuccessful(), (string) $confirmed->getError());
+        $this->assertNotEmpty($confirmed->getToken());
+        $this->assertSame('google', $existingConfirmed->fresh()->auth_provider?->value ?? $existingConfirmed->fresh()->auth_provider);
+        $this->assertSame('google-confirmed-existing', $existingConfirmed->fresh()->auth_provider_id);
+
+        $existingPayload = base64_encode(json_encode([
+            'sub' => 'google-unconfirmed-existing',
+            'email' => 'already.verified@example.com',
+            'email_verified' => false,
+            'given_name' => 'Already',
+            'family_name' => 'Verified',
+        ]));
+
+        $adapterResult = (new GoogleAuthAdapter)->authenticate([
+            'access_token' => 'header.'.$existingPayload.'.signature',
+            'provider_id' => 'google-unconfirmed-existing',
+        ]);
+        $this->assertFalse($adapterResult->isSuccessful());
+        $this->assertNull($adapterResult->getToken());
+
+        $this->postJson('/api/auth', [
+            'auth_type' => 2,
+            'credentials' => [
+                'access_token' => 'header.'.$existingPayload.'.signature',
+                'provider_id' => 'google-unconfirmed-existing',
+                'profile' => [
+                    'email' => 'already.verified@example.com',
+                    'first_name' => 'Already',
+                    'last_name' => 'Verified',
+                ],
+            ],
+        ])->assertStatus(401)->assertJsonPath('success', false);
+
+        $verified->refresh();
+        $this->assertSame('email', $verified->auth_provider?->value ?? $verified->auth_provider);
+        $this->assertNull($verified->auth_provider_id);
+        $this->assertNotNull($verified->email_verified_at);
+        $this->assertDatabaseMissing('users', ['auth_provider_id' => 'google-unconfirmed-existing']);
+
+        $this->postJson('/api/auth/google/callback', [
+            'code' => 'unconfirmed-existing-code',
+            'redirect_uri' => 'https://matchgrinder.com/auth/google/callback',
+        ])->assertStatus(403)->assertJsonMissingPath('data.token');
+
+        $verified->refresh();
+        $this->assertSame('email', $verified->auth_provider?->value ?? $verified->auth_provider);
+        $this->assertNull($verified->auth_provider_id);
+
+        $newPayload = base64_encode(json_encode([
+            'sub' => 'google-unconfirmed-new',
+            'email' => 'brand.new.google@example.com',
+            'email_verified' => false,
+            'given_name' => 'Brand',
+            'family_name' => 'New',
+        ]));
+        $newUserResult = (new GoogleAuthAdapter)->authenticate([
+            'access_token' => 'header.'.$newPayload.'.signature',
+            'provider_id' => 'google-unconfirmed-new',
+        ]);
+        $this->assertFalse($newUserResult->isSuccessful());
+        $this->assertNull($newUserResult->getToken());
+        $this->assertDatabaseMissing('users', ['email' => 'brand.new.google@example.com']);
+
+        $callbackEmail = 'callback.new.google@example.com';
+        $callbackSub = 'google-unconfirmed-new-callback';
+        $this->postJson('/api/auth/google/callback', [
+            'code' => 'unconfirmed-new-code',
+            'redirect_uri' => 'https://matchgrinder.com/auth/google/callback',
+        ])->assertStatus(403);
+        $this->assertDatabaseMissing('users', ['email' => 'callback.new.google@example.com']);
+        $this->assertDatabaseMissing('users', ['auth_provider_id' => 'google-unconfirmed-new-callback']);
     }
 
     public function test_home_hides_other_users_private_fields(): void
@@ -821,13 +964,19 @@ class QaReportDefectsTest extends TestCase
             'name' => 'Draft Cup',
         ]);
         $ownChat = Conversation::create([
-            'type' => 'group',
+            'type' => 'tournament',
             'name' => 'Draft Cup - Tournament Chat',
             'context_id' => $tournament->id,
         ]);
+        $ownChat->participants()->attach($organiser->id);
         $otherChat = Conversation::create([
             'type' => 'group',
             'name' => 'Friends planning',
+            'context_id' => $tournament->id,
+        ]);
+        $fakeNamedChat = Conversation::create([
+            'type' => 'group',
+            'name' => 'Draft Cup - Tournament Chat',
             'context_id' => $tournament->id,
         ]);
 
@@ -837,6 +986,81 @@ class QaReportDefectsTest extends TestCase
 
         $this->assertDatabaseMissing('conversations', ['id' => $ownChat->id]);
         $this->assertDatabaseHas('conversations', ['id' => $otherChat->id]);
+        $this->assertDatabaseHas('conversations', ['id' => $fakeNamedChat->id]);
+    }
+
+    public function test_users_cannot_create_group_chats_that_target_a_tournament(): void
+    {
+        $user = User::factory()->create();
+        $other = User::factory()->create();
+        $tournament = Tournament::factory()->create([
+            'organiser_id' => $other->id,
+            'name' => 'Open Cup',
+        ]);
+
+        $this->actingAs($user, 'api')->postJson('/api/conversations', [
+            'type' => 'group',
+            'name' => 'Open Cup - Tournament Chat',
+            'participant_ids' => [$other->id],
+            'context_id' => $tournament->id,
+        ])->assertStatus(422);
+
+        $this->actingAs($user, 'api')->postJson('/api/conversations', [
+            'type' => 'tournament',
+            'name' => 'Open Cup - Tournament Chat',
+            'participant_ids' => [$other->id],
+            'context_id' => $tournament->id,
+        ])->assertStatus(422);
+
+        $this->assertDatabaseMissing('conversations', [
+            'name' => 'Open Cup - Tournament Chat',
+            'context_id' => $tournament->id,
+        ]);
+    }
+
+    public function test_tournament_registration_joins_only_the_official_chat(): void
+    {
+        $organiser = User::factory()->create();
+        $player = User::factory()->create();
+        $tournament = Tournament::factory()->open()->create([
+            'organiser_id' => $organiser->id,
+            'name' => 'Join Cup',
+            'status' => 'open',
+            'registration_enabled' => true,
+            'starts_at' => now()->addDays(10),
+            'ends_at' => now()->addDays(11),
+            'registration_deadline' => now()->addDays(7),
+            'max_participants' => 16,
+        ]);
+
+        $ownChat = Conversation::create([
+            'type' => 'tournament',
+            'name' => 'Join Cup - Tournament Chat',
+            'context_id' => $tournament->id,
+        ]);
+        $ownChat->participants()->attach($organiser->id);
+
+        $fakeChat = Conversation::create([
+            'type' => 'group',
+            'name' => 'Join Cup - Tournament Chat',
+            'context_id' => $tournament->id,
+        ]);
+        $fakeChat->participants()->attach($organiser->id);
+
+        $response = $this->actingAs($player, 'api')
+            ->postJson("/api/tournaments/{$tournament->id}/register");
+
+        $response->assertOk()
+            ->assertJsonPath('data.conversation_id', $ownChat->id);
+
+        $this->assertDatabaseHas('conversation_participants', [
+            'conversation_id' => $ownChat->id,
+            'user_id' => $player->id,
+        ]);
+        $this->assertDatabaseMissing('conversation_participants', [
+            'conversation_id' => $fakeChat->id,
+            'user_id' => $player->id,
+        ]);
     }
 
     public function test_cancelled_tournament_returns_its_reason(): void

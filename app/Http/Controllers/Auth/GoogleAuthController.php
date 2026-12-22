@@ -70,6 +70,15 @@ class GoogleAuthController extends Controller
 
             $userInfo = $userInfoResponse->json();
 
+            // Refuse unconfirmed Google emails before any user lookup, link, or create.
+            if (! \App\Services\Auth\Providers\GoogleAuthAdapter::googleConfirmedEmail($userInfo)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Google did not confirm this email address.',
+                    'requires_verification' => true,
+                ], 403);
+            }
+
             // Check if user exists by Google ID or email
             $user = User::where('auth_provider', 'google')
                 ->where('auth_provider_id', $userInfo['id'])
@@ -101,16 +110,8 @@ class GoogleAuthController extends Controller
                 }
             }
 
-            if (\App\Services\Auth\Providers\GoogleAuthAdapter::googleConfirmedEmail($userInfo) && ! $user->email_verified_at) {
-                $user->forceFill(['email_verified_at' => now()])->save();
-            }
-
             if (! $user->email_verified_at) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Google did not confirm this email address.',
-                    'requires_verification' => true,
-                ], 403);
+                $user->forceFill(['email_verified_at' => now()])->save();
             }
 
             // Update last login
