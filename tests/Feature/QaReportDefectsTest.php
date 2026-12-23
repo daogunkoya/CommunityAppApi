@@ -547,8 +547,9 @@ class QaReportDefectsTest extends TestCase
         $blocked->assertOk();
         $this->assertFalse($blocked->headers->has('Access-Control-Allow-Origin'));
 
-        $this->get('/api/game-types')
-            ->assertHeader('Access-Control-Allow-Origin', '*');
+        $noOrigin = $this->get('/api/game-types');
+        $noOrigin->assertOk();
+        $this->assertFalse($noOrigin->headers->has('Access-Control-Allow-Origin'));
     }
 
     public function test_password_change_disable_and_delete_end_sessions(): void

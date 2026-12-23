@@ -21,6 +21,13 @@ class StoreEventRequest extends FormRequest
      *
      * @return array<string, \Illuminate\Contracts\Validation\ValidationRule|array<mixed>|string>
      */
+    protected function prepareForValidation(): void
+    {
+        if (! $this->filled('title') && $this->filled('name')) {
+            $this->merge(['title' => $this->input('name')]);
+        }
+    }
+
     public function rules(): array
     {
         return [

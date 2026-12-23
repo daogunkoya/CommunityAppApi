@@ -94,6 +94,30 @@ class ConversationController extends Controller
                 'context_id' => 'required_if:type,community|prohibited_unless:type,community|integer',
             ]);
 
+            if ($data['type'] === 'community') {
+                $existingCommunityChat = Conversation::query()
+                    ->where('type', 'community')
+                    ->where(function ($query) use ($data) {
+                        $query->where('context_id', $data['context_id']);
+                        if (! empty($data['name'])) {
+                            $query->orWhere('name', $data['name']);
+                        }
+                    })
+                    ->orderBy('id')
+                    ->first();
+
+                if ($existingCommunityChat) {
+                    if (! $existingCommunityChat->participants()->where('users.id', $user->id)->exists()) {
+                        $existingCommunityChat->participants()->attach($user->id);
+                    }
+
+                    return response()->json([
+                        'success' => true,
+                        'data' => $this->formatConversation($existingCommunityChat->load(['participants', 'lastMessage']), $user),
+                    ]);
+                }
+            }
+
             // For direct conversations, check if one already exists
             if ($data['type'] === 'direct' && isset($data['participant_ids']) && count($data['participant_ids']) === 1) {
                 $existingConversation = Conversation::whereHas('participants', function ($query) use ($user) {
@@ -451,7 +475,7 @@ class ConversationController extends Controller
         }
 
         $lastSeenCarbon = Carbon::parse($lastSeenAt);
-        $diffMinutes = abs(now()->diffInMinutes($lastSeenCarbon));
+        $diffMinutes = (int) abs(now()->diffInMinutes($lastSeenCarbon));
 
         if ($diffMinutes < 1) {
             return 'Just now';
@@ -459,7 +483,7 @@ class ConversationController extends Controller
             return $diffMinutes.'m ago';
         } elseif ($diffMinutes < 1440) {
             // Round to nearest hour for better display
-            $diffHours = round(abs(now()->diffInHours($lastSeenCarbon)));
+            $diffHours = (int) round(abs(now()->diffInHours($lastSeenCarbon)));
 
             return $diffHours.'h ago';
         } else {

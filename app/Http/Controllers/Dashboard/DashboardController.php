@@ -84,17 +84,15 @@ class DashboardController extends Controller
             // Get total events count
             $totalEvents = GameEvent::count();
 
-            // Get upcoming events count (next 7 days)
-            $upcomingEvents = GameEvent::where('starts_at', '>=', now())
-                ->where('starts_at', '<=', now()->addDays(7))
-                ->count();
+            // Count every future game and upcoming tournament, not only the next 7 days.
+            $upcomingEvents = $this->countUpcomingEvents();
 
             $upcomingGames = $user->joinedEvents()
                 ->where('game_events.starts_at', '>=', now())
                 ->count();
 
             // Get events this week
-            $eventsThisWeek = GameEvent::where('starts_at', '>=', now()->startOfWeek())
+            $eventsThisWeek = GameEvent::where('starts_at', '>=', now())
                 ->where('starts_at', '<=', now()->endOfWeek())
                 ->count();
 
@@ -593,6 +591,16 @@ class DashboardController extends Controller
         }
     }
 
+    private function countUpcomingEvents(): int
+    {
+        $upcomingGames = GameEvent::where('starts_at', '>=', now())->count();
+        $upcomingTournaments = Tournament::where('starts_at', '>=', now())
+            ->whereNotIn('status', ['cancelled', 'completed', 'rejected', 'draft'])
+            ->count();
+
+        return $upcomingGames + $upcomingTournaments;
+    }
+
     /**
      * Helper: Get stats data for unified dashboard
      */
@@ -611,11 +619,9 @@ class DashboardController extends Controller
                 ->where('last_seen_at', '>=', now()->subMinutes(5))
                 ->count(),
             'total_events' => GameEvent::count(),
-            'upcoming_events' => GameEvent::where('starts_at', '>=', now())
-                ->where('starts_at', '<=', now()->addDays(7))
-                ->count(),
+            'upcoming_events' => $this->countUpcomingEvents(),
             'upcoming_games' => $upcomingGames,
-            'events_this_week' => GameEvent::where('starts_at', '>=', now()->startOfWeek())
+            'events_this_week' => GameEvent::where('starts_at', '>=', now())
                 ->where('starts_at', '<=', now()->endOfWeek())
                 ->count(),
             'success_rate' => $this->calculateSuccessRate(),

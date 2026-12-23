@@ -40,6 +40,8 @@ class GameEventController extends Controller
         try {
             $validated = $request->validate([
                 'sport' => 'nullable|string|exists:game_types,name',
+                'search' => 'nullable|string|max:255',
+                'game_type' => 'nullable|string|max:255',
                 'location' => 'nullable|string|max:255',
                 'date_from' => 'nullable|date',
                 'date_to' => 'nullable|date|after_or_equal:date_from',
@@ -97,6 +99,23 @@ class GameEventController extends Controller
 
             if (isset($validated['location'])) {
                 $query->where('location', 'like', '%'.$validated['location'].'%');
+            }
+
+            if (isset($validated['search'])) {
+                $search = $validated['search'];
+                $query->where(function ($q) use ($search) {
+                    $q->where('title', 'like', '%'.$search.'%')
+                        ->orWhere('location', 'like', '%'.$search.'%')
+                        ->orWhere('notes', 'like', '%'.$search.'%')
+                        ->orWhere('address', 'like', '%'.$search.'%');
+                });
+            }
+
+            if (isset($validated['game_type'])) {
+                $query->whereHas('gameType', function ($q) use ($validated) {
+                    $q->where('name', $validated['game_type'])
+                        ->orWhere('name', str_replace('-', ' ', $validated['game_type']));
+                });
             }
 
             // Handle nearby games filter

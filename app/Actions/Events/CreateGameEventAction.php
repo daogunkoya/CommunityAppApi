@@ -4,13 +4,11 @@ declare(strict_types=1);
 
 namespace App\Actions\Events;
 
-use App\Models\City;
 use App\Models\Community;
 use App\Models\Conversation;
 use App\Models\GameEvent;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
 
 class CreateGameEventAction
 {
@@ -58,20 +56,31 @@ class CreateGameEventAction
             // Auto-join the organiser
             $event->participants()->attach($user->id, ['is_waiting' => false]);
 
-            // Auto-create community conversation if community exists
+            // Reuse the existing community conversation. Do not create a second
+            // chat for the same community or the same community chat name.
             if ($communityId) {
-                $conversation = Conversation::firstOrCreate(
-                    [
+                $chatName = ($communityName ?? 'Community').' - Community Chat';
+                $conversation = Conversation::query()
+                    ->where('type', 'community')
+                    ->where(function ($query) use ($communityId, $chatName) {
+                        $query->where('context_id', $communityId)
+                            ->orWhere('name', $chatName);
+                    })
+                    ->orderBy('id')
+                    ->first();
+
+                if (! $conversation) {
+                    $conversation = Conversation::create([
                         'type' => 'community',
                         'context_id' => $communityId,
-                    ],
-                    [
-                        'name' => ($communityName ?? 'Community') . ' - Community Chat',
-                    ]
-                );
+                        'name' => $chatName,
+                    ]);
+                } elseif (! $conversation->context_id) {
+                    $conversation->update(['context_id' => $communityId]);
+                }
 
                 // Add the organiser to the conversation if not already in
-                if (!$conversation->participants()->where('users.id', $user->id)->exists()) {
+                if (! $conversation->participants()->where('users.id', $user->id)->exists()) {
                     $conversation->participants()->attach($user->id);
                 }
             }
