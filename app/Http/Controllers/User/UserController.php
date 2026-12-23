@@ -7,7 +7,6 @@ namespace App\Http\Controllers\User;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Log;
 
 class UserController extends Controller
 {
@@ -16,7 +15,7 @@ class UserController extends Controller
      */
     public function index(Request $request)
     {
-        $users = User::select('id', 'first_name', 'last_name', 'email', 'profile_picture', 'location', 'is_online', 'last_seen_at')
+        $users = User::select('id', 'first_name', 'last_name', 'profile_picture', 'location', 'is_online', 'last_seen_at')
             ->where('is_active', true)
             ->limit(10)
             ->get()
@@ -36,7 +35,7 @@ class UserController extends Controller
 
         return response()->json([
             'success' => true,
-            'data' => $users
+            'data' => $users,
         ]);
     }
 
@@ -49,7 +48,7 @@ class UserController extends Controller
             ->with([
                 'gameInterests' => function ($query) {
                     $query->select('game_types.id', 'game_types.name', 'skill_level');
-                }
+                },
             ])
             ->findOrFail($id);
 
@@ -69,7 +68,7 @@ class UserController extends Controller
 
         return response()->json([
             'success' => true,
-            'data' => $userData
+            'data' => $userData,
         ]);
     }
 
@@ -80,6 +79,7 @@ class UserController extends Controller
     {
         $user = $request->user();
         $user->markAsOnline();
+
         return response()->json(['success' => true, 'message' => 'Marked as online']);
     }
 
@@ -90,6 +90,7 @@ class UserController extends Controller
     {
         $user = $request->user();
         $user->markAsOffline();
+
         return response()->json(['success' => true, 'message' => 'Marked as offline']);
     }
 
@@ -100,7 +101,7 @@ class UserController extends Controller
     {
         $user = $request->user();
         $user->updateLastSeen();
+
         return response()->json(['success' => true, 'message' => 'Ping updated']);
     }
 }
-

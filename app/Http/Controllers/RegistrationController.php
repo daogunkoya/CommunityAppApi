@@ -4,22 +4,23 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
-use App\Models\User;
+use App\Actions\Auth\RegisterUserAction;
+use App\Http\Requests\Auth\RegisterUserRequest;
+use App\Http\Resources\UserResource;
 use App\Models\GameType;
+use App\Models\User;
 use App\Services\GoogleMapsService;
 use App\Services\LocationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
-use App\Http\Requests\Auth\RegisterUserRequest;
-use App\Actions\Auth\RegisterUserAction;
-use App\Http\Resources\UserResource;
 
 class RegistrationController extends Controller
 {
     protected $googleMapsService;
+
     protected $locationService;
 
     public function __construct()
@@ -29,27 +30,31 @@ class RegistrationController extends Controller
 
     protected function getGoogleMapsService()
     {
-        if (!$this->googleMapsService) {
+        if (! $this->googleMapsService) {
             try {
                 $this->googleMapsService = app(GoogleMapsService::class);
             } catch (\Exception $e) {
-                Log::warning('GoogleMapsService not available: ' . $e->getMessage());
+                Log::warning('GoogleMapsService not available: '.$e->getMessage());
+
                 return null;
             }
         }
+
         return $this->googleMapsService;
     }
 
     protected function getLocationService()
     {
-        if (!$this->locationService) {
+        if (! $this->locationService) {
             try {
                 $this->locationService = app(LocationService::class);
             } catch (\Exception $e) {
-                Log::warning('LocationService not available: ' . $e->getMessage());
+                Log::warning('LocationService not available: '.$e->getMessage());
+
                 return null;
             }
         }
+
         return $this->locationService;
     }
 
@@ -62,7 +67,7 @@ class RegistrationController extends Controller
 
         return response()->json([
             'success' => true,
-            'data' => $sports
+            'data' => $sports,
         ]);
     }
 
@@ -80,7 +85,7 @@ class RegistrationController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Validation failed',
-                'errors' => $validator->errors()
+                'errors' => $validator->errors(),
             ], 422);
         }
 
@@ -90,24 +95,24 @@ class RegistrationController extends Controller
 
             $googleMapsService = $this->getGoogleMapsService();
 
-            if (!$googleMapsService) {
+            if (! $googleMapsService) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Location services are currently unavailable. Please try again later.',
                     'data' => [],
                     'location' => [
-                        'formatted_address' => $location
-                    ]
+                        'formatted_address' => $location,
+                    ],
                 ], 503);
             }
 
             // First, geocode the location to get coordinates
             $geocodeResult = $googleMapsService->geocodeAddress($location);
 
-            if (!$geocodeResult || !isset($geocodeResult['latitude']) || !isset($geocodeResult['longitude'])) {
+            if (! $geocodeResult || ! isset($geocodeResult['latitude']) || ! isset($geocodeResult['longitude'])) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Could not find location coordinates'
+                    'message' => 'Could not find location coordinates',
                 ], 400);
             }
 
@@ -119,7 +124,7 @@ class RegistrationController extends Controller
                 $latitude,
                 $longitude,
                 'gym|sports_complex|stadium',
-                $radius * 1609.34 // Convert miles to meters
+                (int) round($radius * 1609.34) // Convert miles to meters
             );
 
             // Filter and format results
@@ -143,6 +148,7 @@ class RegistrationController extends Controller
                         return true;
                     }
                 }
+
                 return false;
             })->values();
 
@@ -152,16 +158,16 @@ class RegistrationController extends Controller
                 'location' => [
                     'latitude' => $latitude,
                     'longitude' => $longitude,
-                    'formatted_address' => $geocodeResult['formatted_address'] ?? $location
-                ]
+                    'formatted_address' => $geocodeResult['formatted_address'] ?? $location,
+                ],
             ]);
 
         } catch (\Exception $e) {
-            Log::error('Error searching facilities: ' . $e->getMessage());
+            Log::error('Error searching facilities: '.$e->getMessage());
 
             return response()->json([
                 'success' => false,
-                'message' => 'Error searching for facilities'
+                'message' => 'Error searching for facilities',
             ], 500);
         }
     }
@@ -174,25 +180,28 @@ class RegistrationController extends Controller
         try {
             $user = $action->execute($request->validated());
 
-            // Generate token for immediate login
-            $tokenResult = $user->createToken('auth-token');
-            $accessToken = $tokenResult->accessToken;
+            $requiresVerification = $user->email_verified_at === null;
+            $accessToken = null;
+            if (! $requiresVerification) {
+                $accessToken = $user->createToken('auth-token')->accessToken;
+            }
 
             return response()->json([
                 'success' => true,
                 'message' => 'Registration successful',
                 'data' => [
                     'user' => new UserResource($user->load(['skillLevels.gameType'])),
-                    'token' => $accessToken
-                ]
+                    'token' => $accessToken,
+                    'requires_verification' => $requiresVerification,
+                ],
             ], 201);
 
         } catch (\Exception $e) {
-            Log::error('Registration error: ' . $e->getMessage());
+            Log::error('Registration error: '.$e->getMessage());
 
             return response()->json([
                 'success' => false,
-                'message' => 'Registration failed'
+                'message' => 'Registration failed',
             ], 500);
         }
     }
@@ -212,7 +221,7 @@ class RegistrationController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Validation failed',
-                'errors' => $validator->errors()
+                'errors' => $validator->errors(),
             ], 422);
         }
 
@@ -229,7 +238,7 @@ class RegistrationController extends Controller
                 ->where('auth_provider_id', $userData['id'])
                 ->first();
 
-            if (!$user) {
+            if (! $user) {
                 // Create new user
                 $user = User::create([
                     'name' => $userData['name'] ?? $userData['full_name'] ?? 'User',
@@ -250,16 +259,16 @@ class RegistrationController extends Controller
                 'data' => [
                     'user' => $user,
                     'token' => $token,
-                    'isNewUser' => $user->wasRecentlyCreated
-                ]
+                    'isNewUser' => $user->wasRecentlyCreated,
+                ],
             ]);
 
         } catch (\Exception $e) {
-            Log::error('Social auth error: ' . $e->getMessage());
+            Log::error('Social auth error: '.$e->getMessage());
 
             return response()->json([
                 'success' => false,
-                'message' => 'Authentication failed'
+                'message' => 'Authentication failed',
             ], 500);
         }
     }

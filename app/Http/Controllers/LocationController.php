@@ -6,10 +6,11 @@ namespace App\Http\Controllers;
 
 use App\Http\Resources\CommunityResource;
 use App\Http\Resources\GameEventResource;
+use App\Http\Resources\PublicUserResource;
 use App\Http\Resources\UserResource;
 use App\Services\LocationService;
-use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
 class LocationController extends Controller
@@ -35,7 +36,7 @@ class LocationController extends Controller
 
         $success = $this->locationService->updateUserLocation($user, $address);
 
-        if (!$success) {
+        if (! $success) {
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to update location. Please check the address and try again.',
@@ -101,7 +102,7 @@ class LocationController extends Controller
 
         $placeDetails = $this->locationService->getPlaceDetails($request->input('place_id'));
 
-        if (!$placeDetails) {
+        if (! $placeDetails) {
             return response()->json([
                 'success' => false,
                 'message' => 'Unable to get place details. Please try again.',
@@ -141,13 +142,13 @@ class LocationController extends Controller
         ]);
 
         $user = Auth::user();
-        $radius = $request->input('radius', 10);
+        $radius = (float) $request->input('radius', 10);
 
         $users = $this->locationService->getNearbyUsers($user, $radius);
 
         return response()->json([
             'success' => true,
-            'data' => UserResource::collection($users),
+            'data' => PublicUserResource::collection($users),
         ]);
     }
 
@@ -167,7 +168,7 @@ class LocationController extends Controller
 
         return response()->json([
             'success' => true,
-            'data' => UserResource::collection($users),
+            'data' => PublicUserResource::collection($users),
         ]);
     }
 
@@ -181,7 +182,7 @@ class LocationController extends Controller
         ]);
 
         $user = Auth::user();
-        $radius = $request->input('radius', 10);
+        $radius = (float) $request->input('radius', 10);
 
         $events = $this->locationService->getNearbyGameEvents($user, $radius);
 
@@ -305,8 +306,8 @@ class LocationController extends Controller
         return response()->json([
             'success' => true,
             'data' => [
-                'nearby_users' => UserResource::collection($recommendations['nearby_users']),
-                'community_users' => UserResource::collection($recommendations['community_users']),
+                'nearby_users' => PublicUserResource::collection($recommendations['nearby_users']),
+                'community_users' => PublicUserResource::collection($recommendations['community_users']),
                 'nearby_events' => GameEventResource::collection($recommendations['nearby_events']),
                 'community_events' => GameEventResource::collection($recommendations['community_events']),
                 'popular_communities' => CommunityResource::collection($recommendations['popular_communities']),

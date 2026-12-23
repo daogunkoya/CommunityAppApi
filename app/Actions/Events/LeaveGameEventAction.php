@@ -14,11 +14,18 @@ class LeaveGameEventAction
      */
     public function execute(GameEvent $event, User $user): array
     {
-        // Check if user is participating
-        if (!$event->participants()->where('user_id', $user->id)->exists()) {
+        if ($event->organiser_id === $user->id) {
             return [
                 'success' => false,
-                'message' => 'Not participating in this event'
+                'message' => 'The organiser cannot leave their own event',
+            ];
+        }
+
+        // Check if user is participating
+        if (! $event->participants()->where('user_id', $user->id)->exists()) {
+            return [
+                'success' => false,
+                'message' => 'Not participating in this event',
             ];
         }
 
@@ -26,7 +33,7 @@ class LeaveGameEventAction
 
         return [
             'success' => true,
-            'message' => 'Successfully left the event'
+            'message' => 'Successfully left the event',
         ];
     }
 }

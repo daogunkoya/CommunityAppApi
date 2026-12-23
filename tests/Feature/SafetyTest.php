@@ -2,10 +2,9 @@
 
 namespace Tests\Feature;
 
-use App\Models\User;
 use App\Models\Discussion;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Foundation\Testing\WithFaker;
 use Tests\TestCase;
 
 class SafetyTest extends TestCase
@@ -27,7 +26,7 @@ class SafetyTest extends TestCase
 
         $response->assertStatus(201);
         $this->assertDatabaseHas('reports', [
-            'user_id' => $user->id,
+            'reporter_id' => $user->id,
             'reportable_id' => $discussion->id,
             'reason' => 'Spam',
         ]);

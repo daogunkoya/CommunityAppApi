@@ -7,8 +7,8 @@ namespace App\Http\Controllers;
 use App\Http\Requests\UpdateProfileRequest;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 
 class ProfileController extends Controller
 {
@@ -34,10 +34,11 @@ class ProfileController extends Controller
                     'full_name' => $user->full_name,
                     'email_verified_at' => $user->email_verified_at,
                     'bio' => $user->bio,
-                ]
+                ],
             ]);
         } catch (\Exception $e) {
-            Log::error('Profile show error: ' . $e->getMessage());
+            Log::error('Profile show error: '.$e->getMessage());
+
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to fetch profile',
@@ -62,7 +63,7 @@ class ProfileController extends Controller
                 $file = $request->file('profile_picture');
 
                 // Validate file
-                if (!$file->isValid()) {
+                if (! $file->isValid()) {
                     return response()->json([
                         'success' => false,
                         'message' => 'Invalid file upload',
@@ -79,7 +80,7 @@ class ProfileController extends Controller
 
                 // Check file type
                 $allowedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/gif'];
-                if (!in_array($file->getMimeType(), $allowedTypes)) {
+                if (! in_array($file->getMimeType(), $allowedTypes)) {
                     return response()->json([
                         'success' => false,
                         'message' => 'Only JPEG, PNG, and GIF images are allowed',
@@ -93,14 +94,14 @@ class ProfileController extends Controller
 
                 // Store new profile picture
                 $path = $file->store('profile-pictures', 'public');
-                Log::info('Profile picture stored at: ' . $path);
+                Log::info('Profile picture stored at: '.$path);
                 $validated['profile_picture'] = $path;
             } elseif (isset($validated['profile_picture']) && is_string($validated['profile_picture'])) {
                 // Handle base64 image from mobile app
                 $base64Image = $validated['profile_picture'];
 
                 // Validate base64 format
-                if (!preg_match('/^data:image\/(jpeg|jpg|png|gif);base64,/', $base64Image)) {
+                if (! preg_match('/^data:image\/(jpeg|jpg|png|gif);base64,/', $base64Image)) {
                     return response()->json([
                         'success' => false,
                         'message' => 'Invalid image format',
@@ -119,14 +120,14 @@ class ProfileController extends Controller
                 }
 
                 // Delete old profile picture if exists
-                if ($user->profile_picture && !str_starts_with($user->profile_picture, 'http')) {
+                if ($user->profile_picture && ! str_starts_with($user->profile_picture, 'http')) {
                     Storage::disk('public')->delete($user->profile_picture);
                 }
 
                 // Generate filename and store
-                $filename = 'profile-pictures/' . uniqid() . '.jpg';
+                $filename = 'profile-pictures/'.uniqid().'.jpg';
                 Storage::disk('public')->put($filename, $imageData);
-                Log::info('Base64 profile picture stored at: ' . $filename);
+                Log::info('Base64 profile picture stored at: '.$filename);
                 $validated['profile_picture'] = $filename;
             }
 
@@ -136,13 +137,17 @@ class ProfileController extends Controller
             // Update user
             $user->update($validated);
 
-            // If email was changed, mark as unverified and send verification email
+            // The current session stays valid. The next login requires the new address
+            // to be verified, so people already in the app are not locked out mid-session.
             if ($emailChanged) {
                 $user->email_verified_at = null;
                 $user->save();
 
-                // Send verification email (you can implement this later)
-                // $user->sendEmailVerificationNotification();
+                try {
+                    $user->sendEmailVerificationNotification();
+                } catch (\Throwable $e) {
+                    Log::error('Email change verification send failed: '.$e->getMessage());
+                }
             }
 
             // Refresh the user model to get the updated data
@@ -167,10 +172,11 @@ class ProfileController extends Controller
                     'full_name' => $user->full_name,
                     'email_verified_at' => $user->email_verified_at,
                     'bio' => $user->bio,
-                ]
+                ],
             ]);
         } catch (\Exception $e) {
-            Log::error('Profile update error: ' . $e->getMessage());
+            Log::error('Profile update error: '.$e->getMessage());
+
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to update profile',
@@ -205,7 +211,7 @@ class ProfileController extends Controller
             ]);
 
         } catch (\Exception $e) {
-            Log::error('Get interests error: ' . $e->getMessage());
+            Log::error('Get interests error: '.$e->getMessage());
 
             return response()->json([
                 'success' => false,
@@ -232,7 +238,7 @@ class ProfileController extends Controller
             $syncData = [];
             foreach ($validated['interests'] as $interest) {
                 $syncData[$interest['game_type_id']] = [
-                    'skill_level' => $interest['skill_level']
+                    'skill_level' => $interest['skill_level'],
                 ];
             }
 
@@ -262,7 +268,7 @@ class ProfileController extends Controller
             ]);
 
         } catch (\Exception $e) {
-            Log::error('Update interests error: ' . $e->getMessage());
+            Log::error('Update interests error: '.$e->getMessage());
 
             return response()->json([
                 'success' => false,
@@ -270,6 +276,7 @@ class ProfileController extends Controller
             ], 500);
         }
     }
+
     /**
      * Update user's password
      */
@@ -281,10 +288,11 @@ class ProfileController extends Controller
             $validated = $request->validate([
                 'current_password' => 'required|string',
                 'password' => 'required|string|min:8|confirmed',
+                'logout_other_sessions' => 'sometimes|boolean',
             ]);
 
             // Verify current password
-            if (!\Illuminate\Support\Facades\Hash::check($validated['current_password'], $user->password)) {
+            if (! \Illuminate\Support\Facades\Hash::check($validated['current_password'], $user->password)) {
                 return response()->json([
                     'success' => false,
                     'message' => 'The provided current password does not match our records.',
@@ -294,6 +302,10 @@ class ProfileController extends Controller
             // Update with new hashed password
             $user->password = \Illuminate\Support\Facades\Hash::make($validated['password']);
             $user->save();
+
+            if ($request->boolean('logout_other_sessions', true)) {
+                $user->revokeOtherAccessTokens();
+            }
 
             Log::info("User {$user->id} updated their password.");
 
@@ -306,10 +318,10 @@ class ProfileController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Validation error',
-                'errors' => $e->errors()
+                'errors' => $e->errors(),
             ], 422);
         } catch (\Exception $e) {
-            Log::error('Update password error: ' . $e->getMessage());
+            Log::error('Update password error: '.$e->getMessage());
 
             return response()->json([
                 'success' => false,
@@ -324,23 +336,23 @@ class ProfileController extends Controller
             /** @var \App\Models\User $user */
             $user = $request->user();
 
-            // Delete profile picture
-            if ($user->profile_picture && !str_starts_with($user->profile_picture, 'http')) {
+            if ($user->profile_picture && ! str_starts_with($user->profile_picture, 'http')) {
                 Storage::disk('public')->delete($user->profile_picture);
             }
 
-            // Delete user
+            $user->revokeAllAccessTokens();
             $user->delete();
 
             return response()->json([
                 'success' => true,
-                'message' => 'Account deleted successfully'
+                'message' => 'Account deleted successfully',
             ]);
         } catch (\Exception $e) {
-            Log::error('Account deletion error: ' . $e->getMessage());
+            Log::error('Account deletion error: '.$e->getMessage());
+
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to delete account'
+                'message' => 'Failed to delete account',
             ], 500);
         }
     }

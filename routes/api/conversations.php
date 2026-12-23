@@ -18,4 +18,3 @@ Route::middleware('auth:api')->prefix('conversations')->group(function () {
     Route::post('/{conversation}/typing/stop', [ConversationController::class, 'stopTyping']);
     Route::get('/{conversation}/typing', [ConversationController::class, 'getTypingUsers']);
 });
-

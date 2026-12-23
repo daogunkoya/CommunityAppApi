@@ -1,9 +1,9 @@
 <?php
 
-use App\Http\Controllers\User\UserController;
-use App\Http\Controllers\ProfileController;
-use App\Http\Controllers\NotificationSettingsController;
 use App\Http\Controllers\NotificationCenterController;
+use App\Http\Controllers\NotificationSettingsController;
+use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\User\UserController;
 use Illuminate\Support\Facades\Route;
 
 // User management routes (protected)

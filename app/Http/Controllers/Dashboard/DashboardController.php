@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Dashboard;
 
+use App\Enums\SkillLevel;
 use App\Http\Controllers\Controller;
-use App\Models\User;
+use App\Models\Discussion;
 use App\Models\GameEvent;
 use App\Models\Tournament;
-use App\Models\Discussion;
-use App\Enums\SkillLevel;
+use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -28,12 +28,12 @@ class DashboardController extends Controller
             Log::info("Dashboard - Loading complete dashboard for user {$user->id}");
 
             // Get user's sport interests first
-            $userInterestIds = $user->gameInterests()->pluck('game_type_id')->toArray();
+            $userInterestIds = $user->gameInterests()->pluck('game_types.id')->toArray();
             $interestNames = $user->gameInterests()->pluck('name')->toArray();
 
             // Load all dashboard sections efficiently
             $data = [
-                'stats' => $this->getStatsData(),
+                'stats' => $this->getStatsData($user),
                 'activity' => $this->getActivityData($user, $userInterestIds, 10),
                 'recommended_games' => $this->getRecommendedGamesData($user, $userInterestIds, 3),
                 'tournaments' => $this->getTournamentsData($user, $userInterestIds, 2),
@@ -41,7 +41,7 @@ class DashboardController extends Controller
                     'names' => $interestNames,
                     'ids' => $userInterestIds,
                     'count' => count($userInterestIds),
-                    'has_interests' => !empty($userInterestIds),
+                    'has_interests' => ! empty($userInterestIds),
                 ],
                 'loaded_at' => now()->toISOString(),
             ];
@@ -49,19 +49,18 @@ class DashboardController extends Controller
             return response()->json([
                 'success' => true,
                 'data' => $data,
-                'message' => !empty($userInterestIds)
-                    ? 'Showing personalized content for: ' . implode(', ', $interestNames)
+                'message' => ! empty($userInterestIds)
+                    ? 'Showing personalized content for: '.implode(', ', $interestNames)
                     : 'Showing general content. Set your interests for personalized feed.',
             ]);
 
         } catch (\Exception $e) {
-            Log::error('Dashboard index error: ' . $e->getMessage());
+            Log::error('Dashboard index error: '.$e->getMessage());
             Log::error($e->getTraceAsString());
 
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to fetch dashboard',
-                'error' => config('app.debug') ? $e->getMessage() : null,
             ], 500);
         }
     }
@@ -88,6 +87,10 @@ class DashboardController extends Controller
             // Get upcoming events count (next 7 days)
             $upcomingEvents = GameEvent::where('starts_at', '>=', now())
                 ->where('starts_at', '<=', now()->addDays(7))
+                ->count();
+
+            $upcomingGames = $user->joinedEvents()
+                ->where('game_events.starts_at', '>=', now())
                 ->count();
 
             // Get events this week
@@ -130,6 +133,7 @@ class DashboardController extends Controller
                     'online_users' => $onlineUsers,
                     'total_events' => $totalEvents,
                     'upcoming_events' => $upcomingEvents,
+                    'upcoming_games' => $upcomingGames,
                     'events_this_week' => $eventsThisWeek,
                     'total_participants' => $totalParticipants,
                     'total_tournaments' => $totalTournaments,
@@ -138,10 +142,11 @@ class DashboardController extends Controller
                     'discussions_this_week' => $discussionsThisWeek,
                     'success_rate' => $successRate,
                     'community_rating' => $communityRating,
-                ]
+                ],
             ]);
         } catch (\Exception $e) {
-            Log::error('Dashboard stats error: ' . $e->getMessage());
+            Log::error('Dashboard stats error: '.$e->getMessage());
+
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to fetch dashboard statistics',
@@ -167,13 +172,13 @@ class DashboardController extends Controller
             $page = $validated['page'] ?? 1;
 
             // Get user's sport interests
-            $userInterestIds = $user->gameInterests()->pluck('game_type_id')->toArray();
+            $userInterestIds = $user->gameInterests()->pluck('game_types.id')->toArray();
 
             if (empty($userInterestIds)) {
                 return $this->getGeneralActivity($limit, $page);
             }
 
-            Log::info("Dashboard Activity - User {$user->id} interests: " . implode(', ', $userInterestIds));
+            Log::info("Dashboard Activity - User {$user->id} interests: ".implode(', ', $userInterestIds));
 
             // Get blocked user IDs
             $blockedUserIds = $user->blockedUsers()->pluck('blocked_user_id')->toArray();
@@ -186,6 +191,7 @@ class DashboardController extends Controller
                 ->whereNotIn('organiser_id', $blockedUserIds) // Exclude blocked users
                 ->when($user->latitude && $user->longitude && $user->radius, function ($query) use ($user) {
                     $earthRadius = 6371;
+
                     return $query->selectRaw("
                         *,
                         ({$earthRadius} * acos(cos(radians(?)) * cos(radians(latitude)) * cos(radians(longitude) - radians(?)) + sin(radians(?)) * sin(radians(latitude)))) AS distance
@@ -270,18 +276,17 @@ class DashboardController extends Controller
                 'meta' => [
                     'user_interests' => $interestNames,
                     'filtered' => true,
-                    'message' => 'Showing activity for: ' . implode(', ', $interestNames),
+                    'message' => 'Showing activity for: '.implode(', ', $interestNames),
                 ],
             ]);
 
         } catch (\Exception $e) {
-            Log::error('Dashboard activity error: ' . $e->getMessage());
+            Log::error('Dashboard activity error: '.$e->getMessage());
             Log::error($e->getTraceAsString());
 
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to fetch activity feed',
-                'error' => config('app.debug') ? $e->getMessage() : null,
             ], 500);
         }
     }
@@ -299,7 +304,7 @@ class DashboardController extends Controller
             ]);
 
             $limit = $validated['limit'] ?? 3;
-            $userInterestIds = $user->gameInterests()->pluck('game_type_id')->toArray();
+            $userInterestIds = $user->gameInterests()->pluck('game_types.id')->toArray();
 
             if (empty($userInterestIds)) {
                 $games = GameEvent::with(['organiser', 'gameType', 'participants'])
@@ -317,6 +322,7 @@ class DashboardController extends Controller
                     })
                     ->when($user->latitude && $user->longitude && $user->radius, function ($query) use ($user) {
                         $earthRadius = 6371;
+
                         return $query->selectRaw("
                             *,
                             ({$earthRadius} * acos(cos(radians(?)) * cos(radians(latitude)) * cos(radians(longitude) - radians(?)) + sin(radians(?)) * sin(radians(latitude)))) AS distance
@@ -342,7 +348,7 @@ class DashboardController extends Controller
                     'organizer' => $game->organiser->full_name,
                     'organizer_id' => $game->organiser->id,
                     'status' => $this->getGameStatus($game),
-                    'distance' => isset($game->distance) ? round($game->distance, 1) . ' km' : null,
+                    'distance' => isset($game->distance) ? round($game->distance, 1).' km' : null,
                 ];
             });
 
@@ -352,7 +358,7 @@ class DashboardController extends Controller
             ]);
 
         } catch (\Exception $e) {
-            Log::error('Recommended games error: ' . $e->getMessage());
+            Log::error('Recommended games error: '.$e->getMessage());
 
             return response()->json([
                 'success' => false,
@@ -374,15 +380,15 @@ class DashboardController extends Controller
             ]);
 
             $limit = $validated['limit'] ?? 2;
-            $userInterestIds = $user->gameInterests()->pluck('game_type_id')->toArray();
+            $userInterestIds = $user->gameInterests()->pluck('game_types.id')->toArray();
 
             $tournaments = Tournament::with(['gameType', 'participants'])
-                ->when(!empty($userInterestIds), function ($query) use ($userInterestIds) {
+                ->when(! empty($userInterestIds), function ($query) use ($userInterestIds) {
                     return $query->whereIn('game_type_id', $userInterestIds);
                 })
                 ->whereIn('status', ['open', 'filling-fast', 'registration-open'])
-                ->where('start_date', '>=', now())
-                ->orderBy('start_date', 'asc')
+                ->where('starts_at', '>=', now())
+                ->orderBy('starts_at', 'asc')
                 ->limit($limit)
                 ->get();
 
@@ -390,13 +396,13 @@ class DashboardController extends Controller
                 return [
                     'id' => $tournament->id,
                     'title' => $tournament->name,
-                    'sport' => $tournament->gameType->name,
+                    'sport' => $tournament->gameType->name ?? null,
                     'location' => $tournament->location,
-                    'date' => $tournament->start_date->format('M j, Y'),
-                    'start_date' => $tournament->start_date->toISOString(),
+                    'date' => $tournament->starts_at?->format('M j, Y'),
+                    'start_date' => $tournament->starts_at?->toISOString(),
                     'participants' => $tournament->participants->count(),
                     'maxParticipants' => $tournament->max_participants,
-                    'prize' => $tournament->prize_pool ? '£' . $tournament->prize_pool : 'No prize',
+                    'prize' => $tournament->prize_pool ? '£'.$tournament->prize_pool : 'No prize',
                     'status' => ucfirst(str_replace('-', ' ', $tournament->status)),
                 ];
             });
@@ -407,7 +413,7 @@ class DashboardController extends Controller
             ]);
 
         } catch (\Exception $e) {
-            Log::error('Relevant tournaments error: ' . $e->getMessage());
+            Log::error('Relevant tournaments error: '.$e->getMessage());
 
             return response()->json([
                 'success' => false,
@@ -432,20 +438,22 @@ class DashboardController extends Controller
 
             $games = $user->joinedEvents()
                 ->with(['organiser', 'gameType', 'participants'])
-                ->where('starts_at', '>=', now())
-                ->orderBy('starts_at', 'asc')
+                ->where('game_events.starts_at', '>=', now())
+                ->orderBy('game_events.starts_at', 'asc')
                 ->limit($limit)
                 ->get()
                 ->map(function ($game) {
+                    $sportName = $game->gameType->name ?? 'Sport';
+
                     return [
                         'id' => $game->id,
-                        'title' => $game->title ?? "{$game->gameType->name} Game",
-                        'sport' => $game->gameType->name,
+                        'title' => $game->title ?: "{$sportName} Game",
+                        'sport' => $game->gameType->name ?? null,
                         'location' => $game->location,
-                        'starts_at' => $game->starts_at->toISOString(),
-                        'formatted_date' => $game->starts_at->format('l, M j, g:i A'),
-                        'time_until' => $game->starts_at->diffForHumans(),
-                        'organizer' => $game->organiser->full_name,
+                        'starts_at' => $game->starts_at?->toISOString(),
+                        'formatted_date' => $game->starts_at?->format('l, M j, g:i A'),
+                        'time_until' => $game->starts_at?->diffForHumans(),
+                        'organizer' => $game->organiser->full_name ?? null,
                         'participants' => $game->participants->count(),
                         'max_participants' => $game->max_participants,
                     ];
@@ -457,7 +465,7 @@ class DashboardController extends Controller
             ]);
 
         } catch (\Exception $e) {
-            Log::error('Upcoming games error: ' . $e->getMessage());
+            Log::error('Upcoming games error: '.$e->getMessage());
 
             return response()->json([
                 'success' => false,
@@ -497,7 +505,7 @@ class DashboardController extends Controller
             ]);
 
         } catch (\Exception $e) {
-            Log::error('User interests error: ' . $e->getMessage());
+            Log::error('User interests error: '.$e->getMessage());
 
             return response()->json([
                 'success' => false,
@@ -588,14 +596,25 @@ class DashboardController extends Controller
     /**
      * Helper: Get stats data for unified dashboard
      */
-    private function getStatsData(): array
+    private function getStatsData($user = null): array
     {
+        $upcomingGames = 0;
+        if ($user) {
+            $upcomingGames = $user->joinedEvents()
+                ->where('game_events.starts_at', '>=', now())
+                ->count();
+        }
+
         return [
             'total_users' => User::where('is_active', true)->count(),
             'online_users' => User::where('is_active', true)
                 ->where('last_seen_at', '>=', now()->subMinutes(5))
                 ->count(),
             'total_events' => GameEvent::count(),
+            'upcoming_events' => GameEvent::where('starts_at', '>=', now())
+                ->where('starts_at', '<=', now()->addDays(7))
+                ->count(),
+            'upcoming_games' => $upcomingGames,
             'events_this_week' => GameEvent::where('starts_at', '>=', now()->startOfWeek())
                 ->where('starts_at', '<=', now()->endOfWeek())
                 ->count(),
@@ -718,4 +737,3 @@ class DashboardController extends Controller
         return $completedEvents > 0 ? (int) round(($eventsWithParticipants / $completedEvents) * 100) : 0;
     }
 }
-
