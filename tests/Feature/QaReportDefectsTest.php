@@ -648,6 +648,7 @@ class QaReportDefectsTest extends TestCase
         $accepted = $adapter->authenticate([
             'access_token' => 'header.'.$acceptedPayload.'.signature',
             'provider_id' => 'google-sub-9',
+            'date_of_birth' => '1990-01-01',
             'profile' => [
                 'email' => 'google.sign.in@example.com',
                 'first_name' => 'Grace',
@@ -690,6 +691,7 @@ class QaReportDefectsTest extends TestCase
         $callback = $this->postJson('/api/auth/google/callback', [
             'code' => 'valid-looking-code',
             'redirect_uri' => 'https://matchgrinder.com/auth/google/callback',
+            'date_of_birth' => '1990-01-01',
         ]);
 
         $callback->assertOk()->assertJsonPath('success', true);

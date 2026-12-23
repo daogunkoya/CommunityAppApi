@@ -7,6 +7,7 @@ namespace App\Services\Auth\Providers;
 use App\Contracts\AuthProviderInterface;
 use App\Models\User;
 use App\Services\Auth\AuthResult;
+use App\Support\DateOfBirth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -76,6 +77,14 @@ class GoogleAuthAdapter implements AuthProviderInterface
                         'profile_picture' => $profilePicture,
                     ]);
                 } else {
+                    $dobCheck = DateOfBirth::validateForNewAccount(DateOfBirth::from($credentials));
+                    if (! $dobCheck['ok']) {
+                        return AuthResult::failure($dobCheck['message'], $dobCheck['status'], [
+                            'requires_date_of_birth' => $dobCheck['requires_date_of_birth'],
+                            'errors' => $dobCheck['errors'],
+                        ]);
+                    }
+
                     // Create new user
                     $user = User::create([
                         'first_name' => $firstName,
@@ -85,6 +94,7 @@ class GoogleAuthAdapter implements AuthProviderInterface
                         'auth_provider' => 'google',
                         'auth_provider_id' => $googleUserId,
                         'profile_picture' => $profilePicture,
+                        'date_of_birth' => DateOfBirth::from($credentials),
                         'is_active' => true,
                     ]);
                 }

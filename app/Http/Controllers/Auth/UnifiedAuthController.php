@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Auth;
 
-use App\Http\Controllers\Controller;
 use App\Enums\AuthType;
+use App\Http\Controllers\Controller;
 use App\Services\Auth\AuthProviderFactory;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -45,14 +45,14 @@ class UnifiedAuthController extends Controller
                 return response()->json([
                     'success' => false,
                     'message' => 'Validation failed',
-                    'errors' => $validator->errors()
+                    'errors' => $validator->errors(),
                 ], 422);
             }
 
             // Get auth type (default to email if not provided)
             $authTypeValue = (int) $request->input('auth_type', 1);
             $authType = AuthType::fromInt($authTypeValue);
-            if (!in_array($authType, [AuthType::EMAIL, AuthType::GOOGLE], true)) {
+            if (! in_array($authType, [AuthType::EMAIL, AuthType::GOOGLE], true)) {
                 return response()->json([
                     'success' => false,
                     'message' => 'This sign-in provider is disabled. Use Google or email.',
@@ -62,11 +62,11 @@ class UnifiedAuthController extends Controller
 
             // Validate credentials based on auth type
             $credentialValidation = $this->validateCredentials($authType, $credentials);
-            if (!$credentialValidation['valid']) {
+            if (! $credentialValidation['valid']) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Invalid credentials',
-                    'errors' => $credentialValidation['errors']
+                    'errors' => $credentialValidation['errors'],
                 ], 422);
             }
 
@@ -84,7 +84,7 @@ class UnifiedAuthController extends Controller
                 $tokenModel = $user->tokens()->where('name', 'auth-token')->latest()->first();
 
                 // If token model not found (shouldn't happen), use token string as fallback
-                if (!$tokenModel) {
+                if (! $tokenModel) {
                     // This is a fallback - the token was created but we can't find the model
                     // Use a placeholder ID and the actual token string
                     $tokenModelId = 0; // Placeholder - token will still work
@@ -129,22 +129,30 @@ class UnifiedAuthController extends Controller
                             'tokenType' => 'Bearer',
                             'expiresIn' => 60 * 24 * 30, // 30 days
                             'accessToken' => $accessToken,
-                        ]
-                    ]
+                        ],
+                    ],
                 ]);
             } else {
-                return response()->json([
+                $payload = [
                     'success' => false,
-                    'message' => $result->getError()
-                ], 401);
+                    'message' => $result->getError(),
+                ];
+                if (method_exists($result, 'getExtra')) {
+                    $payload = array_merge($payload, $result->getExtra());
+                }
+
+                return response()->json(
+                    $payload,
+                    method_exists($result, 'getStatus') ? $result->getStatus() : 401
+                );
             }
 
         } catch (\Exception $e) {
-            Log::error('Unified authentication error: ' . $e->getMessage());
+            Log::error('Unified authentication error: '.$e->getMessage());
 
             return response()->json([
                 'success' => false,
-                'message' => 'Authentication failed'
+                'message' => 'Authentication failed',
             ], 500);
         }
     }
@@ -193,8 +201,8 @@ class UnifiedAuthController extends Controller
         $validator = Validator::make($credentials, $rules);
 
         return [
-            'valid' => !$validator->fails(),
-            'errors' => $validator->errors()
+            'valid' => ! $validator->fails(),
+            'errors' => $validator->errors(),
         ];
     }
 }

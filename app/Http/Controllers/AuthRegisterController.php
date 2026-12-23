@@ -4,14 +4,12 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
-use App\Http\Resources\AuthResource;
-use App\Models\User;
 use App\Models\Community;
+use App\Models\User;
 use App\Notifications\EmailVerificationNotification;
-use App\Services\LocationService;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rules;
 use Illuminate\Validation\ValidationException;
@@ -37,7 +35,7 @@ class AuthRegisterController extends Controller
             'community_name' => ['nullable', 'string', 'max:255'],
             'borough' => ['nullable', 'string', 'max:255'],
             'gender' => ['nullable', 'string', 'in:male,female,other,prefer_not_to_say'],
-            'date_of_birth' => ['nullable', 'date', 'before:today'],
+            'date_of_birth' => ['required', 'date', 'before_or_equal:'.now()->subYears(13)->toDateString(), 'after:1900-01-01'],
             'bio' => ['nullable', 'string', 'max:1000'],
             'phone' => ['nullable', 'string', 'max:20'],
             'selectedSports' => ['nullable', 'array'],
@@ -67,7 +65,7 @@ class AuthRegisterController extends Controller
             $validatedRequest['password'] = Hash::make($validatedRequest['password']);
 
             // Set location_verified to true if we have coordinates
-            if (!empty($validatedRequest['latitude']) && !empty($validatedRequest['longitude'])) {
+            if (! empty($validatedRequest['latitude']) && ! empty($validatedRequest['longitude'])) {
                 $validatedRequest['location_verified'] = true;
             }
 
@@ -75,7 +73,7 @@ class AuthRegisterController extends Controller
             $user = User::create($validatedRequest);
 
             // Attach sports interests
-            if (!empty($selectedSports)) {
+            if (! empty($selectedSports)) {
                 $skillMapping = [
                     'beginner' => \App\Enums\SkillLevel::Beginner->value,
                     'intermediate' => \App\Enums\SkillLevel::Intermediate->value,
@@ -93,7 +91,7 @@ class AuthRegisterController extends Controller
             }
 
             // Assign user to community if we have location data
-            if (!empty($validatedRequest['community_name']) || !empty($validatedRequest['borough'])) {
+            if (! empty($validatedRequest['community_name']) || ! empty($validatedRequest['borough'])) {
                 $this->assignUserToCommunity($user, $validatedRequest);
             }
 
@@ -123,9 +121,9 @@ class AuthRegisterController extends Controller
 
         } catch (\Exception $e) {
             DB::rollBack();
-            Log::error('Registration error: ' . $e->getMessage());
+            Log::error('Registration error: '.$e->getMessage());
             throw ValidationException::withMessages([
-                'email' => ['Registration failed: ' . $e->getMessage()],
+                'email' => ['Registration failed: '.$e->getMessage()],
             ]);
         }
     }

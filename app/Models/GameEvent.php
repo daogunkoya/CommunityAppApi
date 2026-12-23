@@ -20,6 +20,7 @@ class GameEvent extends Model
     protected $casts = [
         'skill_level' => SkillLevel::class,
         'starts_at' => 'datetime',
+        'cancelled_at' => 'datetime',
         'latitude' => 'decimal:8',
         'longitude' => 'decimal:8',
     ];

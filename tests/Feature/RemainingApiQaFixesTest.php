@@ -76,11 +76,16 @@ class RemainingApiQaFixesTest extends TestCase
     {
         $organiser = User::factory()->create();
         $type = GameType::factory()->create(['name' => 'Tennis']);
-        Community::factory()->create([
+        $community = Community::factory()->create([
             'name' => 'Greater London',
             'city' => 'London',
             'state' => 'England',
             'country' => 'UK',
+        ]);
+        $organiser->communities()->attach($community->id, [
+            'is_primary' => true,
+            'is_active' => true,
+            'joined_at' => now(),
         ]);
 
         $payload = [
@@ -108,6 +113,11 @@ class RemainingApiQaFixesTest extends TestCase
     {
         $user = User::factory()->create();
         $community = Community::factory()->create(['name' => 'Greater London']);
+        $user->communities()->attach($community->id, [
+            'is_primary' => true,
+            'is_active' => true,
+            'joined_at' => now(),
+        ]);
         $existing = Conversation::create([
             'type' => 'community',
             'name' => 'Greater London - Community Chat',
@@ -144,7 +154,7 @@ class RemainingApiQaFixesTest extends TestCase
         $this->assertGreaterThanOrEqual(1, $dashboard->json('data.stats.upcoming_events'));
     }
 
-    public function test_mobile_registration_accepts_optional_snake_case_date_of_birth(): void
+    public function test_mobile_registration_requires_snake_case_date_of_birth(): void
     {
         GameType::factory()->create(['name' => 'Tennis']);
 
@@ -161,10 +171,9 @@ class RemainingApiQaFixesTest extends TestCase
             'skillLevels' => [1 => 'beginner'],
             'mainGoal' => 'Play',
         ]);
-        $withoutDob->assertCreated();
-        $this->assertDatabaseHas('users', [
+        $withoutDob->assertStatus(422);
+        $this->assertDatabaseMissing('users', [
             'email' => 'mobile.optional.dob@example.com',
-            'date_of_birth' => null,
         ]);
 
         $withSnakeCase = $this->postJson('/api/registration/register', [
@@ -198,6 +207,20 @@ class RemainingApiQaFixesTest extends TestCase
         ]);
         $tooYoung->assertStatus(422);
         $this->assertDatabaseMissing('users', ['email' => 'mobile.young.dob@example.com']);
+
+        $exactlyThirteen = $this->postJson('/api/registration/register', [
+            'first_name' => 'Thirteen',
+            'last_name' => 'Today',
+            'email' => 'mobile.thirteen.dob@example.com',
+            'password' => 'password123',
+            'password_confirmation' => 'password123',
+            'authProvider' => 'email',
+            'date_of_birth' => now()->subYears(13)->format('Y-m-d'),
+            'selectedSports' => [1],
+            'skillLevels' => [1 => 'beginner'],
+            'mainGoal' => 'Play',
+        ]);
+        $exactlyThirteen->assertCreated();
     }
 
     public function test_cors_echoes_the_web_origin_used_by_google_sign_in(): void

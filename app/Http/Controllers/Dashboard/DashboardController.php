@@ -593,7 +593,7 @@ class DashboardController extends Controller
 
     private function countUpcomingEvents(): int
     {
-        $upcomingGames = GameEvent::where('starts_at', '>=', now())->count();
+        $upcomingGames = GameEvent::where('starts_at', '>=', now())->whereNull('cancelled_at')->count();
         $upcomingTournaments = Tournament::where('starts_at', '>=', now())
             ->whereNotIn('status', ['cancelled', 'completed', 'rejected', 'draft'])
             ->count();

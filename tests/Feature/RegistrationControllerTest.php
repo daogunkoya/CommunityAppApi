@@ -168,6 +168,7 @@ class RegistrationControllerTest extends TestCase
         $response->assertStatus(422)
             ->assertJsonValidationErrors([
                 'fullName',
+                'dateOfBirth',
                 'selectedSports',
                 'skillLevels',
                 'selectedSports',

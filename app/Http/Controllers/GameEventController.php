@@ -63,6 +63,7 @@ class GameEventController extends Controller
 
             $query = GameEvent::with(['gameType', 'organiser', 'participants', 'community'])
                 ->where('starts_at', '>', now()->startOfMinute())
+                ->whereNull('cancelled_at')
                 ->whereHas('gameType', function ($q) {
                     $q->whereNotNull('name')->where('name', '!=', '');
                 });
