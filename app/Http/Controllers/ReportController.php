@@ -65,21 +65,41 @@ class ReportController extends Controller
         }
 
         try {
-            // Eager load the reporter user and the polymorphic reported content
-            $reports = \App\Models\Report::with(['reporter:id,name,first_name,last_name,email,profile_picture', 'reportable'])
+            // users has first_name/last_name and no name column. Keep the paginator
+            // payload and expose reporter.name so the admin UI can display it.
+            $reports = Report::with(['reporter:id,first_name,last_name,email,profile_picture', 'reportable'])
                 ->orderBy('created_at', 'desc')
                 ->paginate(20);
+
+            $reports->getCollection()->each(function (Report $report): void {
+                $this->addDisplayName($report->reporter);
+
+                if ($report->reportable instanceof \App\Models\User) {
+                    $this->addDisplayName($report->reportable);
+                }
+            });
 
             return response()->json([
                 'success' => true,
                 'data' => $reports,
             ]);
         } catch (\Exception $e) {
+            \Illuminate\Support\Facades\Log::error('Report index error: '.$e->getMessage());
+
             return response()->json([
                 'success' => false,
                 'message' => 'Failed to fetch reports',
             ], 500);
         }
+    }
+
+    private function addDisplayName(?\App\Models\User $user): void
+    {
+        if (! $user) {
+            return;
+        }
+
+        $user->setAttribute('name', trim(($user->first_name ?? '').' '.($user->last_name ?? '')));
     }
 
     /**
