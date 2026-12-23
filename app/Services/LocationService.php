@@ -193,6 +193,7 @@ class LocationService
     public function getCommunityGameEvents(User $user, int $limit = 20): \Illuminate\Database\Eloquent\Collection
     {
         return GameEvent::where('starts_at', '>=', now())
+            ->whereNull('cancelled_at')
             ->byCommunity($user->community_name, $user->city, $user->state)
             ->with(['gameType', 'organiser'])
             ->orderBy('starts_at')
@@ -210,6 +211,7 @@ class LocationService
         }
 
         return GameEvent::where('starts_at', '>=', now())
+            ->whereNull('cancelled_at')
             ->withinRadius((float) $user->latitude, (float) $user->longitude, (float) $radiusKm)
             ->with(['gameType', 'organiser'])
             ->orderBy('starts_at')

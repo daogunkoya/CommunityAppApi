@@ -89,11 +89,13 @@ class DashboardController extends Controller
 
             $upcomingGames = $user->joinedEvents()
                 ->where('game_events.starts_at', '>=', now())
+                ->whereNull('game_events.cancelled_at')
                 ->count();
 
             // Get events this week
             $eventsThisWeek = GameEvent::where('starts_at', '>=', now())
                 ->where('starts_at', '<=', now()->endOfWeek())
+                ->whereNull('cancelled_at')
                 ->count();
 
             // Get total participants across all events
@@ -187,6 +189,7 @@ class DashboardController extends Controller
             $gameEvents = GameEvent::with(['organiser', 'gameType', 'participants'])
                 ->whereIn('game_type_id', $userInterestIds)
                 ->whereNotIn('organiser_id', $blockedUserIds) // Exclude blocked users
+                ->whereNull('cancelled_at')
                 ->when($user->latitude && $user->longitude && $user->radius, function ($query) use ($user) {
                     $earthRadius = 6371;
 
@@ -307,6 +310,7 @@ class DashboardController extends Controller
             if (empty($userInterestIds)) {
                 $games = GameEvent::with(['organiser', 'gameType', 'participants'])
                     ->where('starts_at', '>=', now())
+                    ->whereNull('cancelled_at')
                     ->orderBy('starts_at', 'asc')
                     ->limit($limit)
                     ->get();
@@ -314,6 +318,7 @@ class DashboardController extends Controller
                 $games = GameEvent::with(['organiser', 'gameType', 'participants'])
                     ->whereIn('game_type_id', $userInterestIds)
                     ->where('starts_at', '>=', now())
+                    ->whereNull('cancelled_at')
                     ->where('organiser_id', '!=', $user->id)
                     ->whereDoesntHave('participants', function ($query) use ($user) {
                         $query->where('user_id', $user->id);
@@ -437,6 +442,7 @@ class DashboardController extends Controller
             $games = $user->joinedEvents()
                 ->with(['organiser', 'gameType', 'participants'])
                 ->where('game_events.starts_at', '>=', now())
+                ->whereNull('game_events.cancelled_at')
                 ->orderBy('game_events.starts_at', 'asc')
                 ->limit($limit)
                 ->get()
@@ -519,6 +525,7 @@ class DashboardController extends Controller
     {
         $games = GameEvent::with(['organiser', 'gameType'])
             ->where('starts_at', '>=', now())
+            ->whereNull('cancelled_at')
             ->orderBy('created_at', 'desc')
             ->limit($limit)
             ->get()
@@ -610,6 +617,7 @@ class DashboardController extends Controller
         if ($user) {
             $upcomingGames = $user->joinedEvents()
                 ->where('game_events.starts_at', '>=', now())
+                ->whereNull('game_events.cancelled_at')
                 ->count();
         }
 
@@ -623,6 +631,7 @@ class DashboardController extends Controller
             'upcoming_games' => $upcomingGames,
             'events_this_week' => GameEvent::where('starts_at', '>=', now())
                 ->where('starts_at', '<=', now()->endOfWeek())
+                ->whereNull('cancelled_at')
                 ->count(),
             'success_rate' => $this->calculateSuccessRate(),
             'community_rating' => 4.8,
@@ -644,6 +653,7 @@ class DashboardController extends Controller
         $games = GameEvent::with(['organiser', 'gameType'])
             ->whereIn('game_type_id', $interests)
             ->where('starts_at', '>=', now())
+            ->whereNull('cancelled_at')
             ->orderBy('created_at', 'desc')
             ->limit($limit)
             ->get()
@@ -680,6 +690,7 @@ class DashboardController extends Controller
         return GameEvent::with(['organiser', 'gameType', 'participants'])
             ->whereIn('game_type_id', $interests)
             ->where('starts_at', '>=', now())
+            ->whereNull('cancelled_at')
             ->where('organiser_id', '!=', $user->id)
             ->orderBy('starts_at', 'asc')
             ->limit($limit)

@@ -389,7 +389,7 @@ class GameEventController extends Controller
             })->sortByDesc('count')->values();
 
             // Get upcoming events count
-            $upcomingEvents = GameEvent::where('starts_at', '>=', now())->count();
+            $upcomingEvents = GameEvent::where('starts_at', '>=', now())->whereNull('cancelled_at')->count();
             $totalEvents = GameEvent::count();
             $totalParticipants = DB::table('game_event_participants')->count();
 

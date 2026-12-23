@@ -246,4 +246,139 @@ class QaFollowUpFixesTest extends TestCase
             'user_id' => $player->id,
         ]);
     }
+
+    public function test_cancelled_games_are_excluded_from_dashboard_upcoming_counts_and_lists(): void
+    {
+        $viewer = User::factory()->create([
+            'latitude' => 51.5074,
+            'longitude' => -0.1278,
+        ]);
+        $organiser = User::factory()->create();
+        $type = GameType::factory()->create(['name' => 'Tennis']);
+        $viewer->gameInterests()->attach($type->id);
+
+        $openGame = GameEvent::factory()->create([
+            'game_type_id' => $type->id,
+            'organiser_id' => $organiser->id,
+            'title' => 'Open Tennis Session',
+            'starts_at' => now()->addDays(2),
+            'latitude' => 51.51,
+            'longitude' => -0.13,
+        ]);
+        $openGame->participants()->attach($viewer->id, ['is_waiting' => false]);
+
+        $cancelledGame = GameEvent::factory()->create([
+            'game_type_id' => $type->id,
+            'organiser_id' => $organiser->id,
+            'title' => 'Cancelled Tennis Session',
+            'starts_at' => now()->addDays(3),
+            'latitude' => 51.51,
+            'longitude' => -0.13,
+            'cancelled_at' => now(),
+            'cancellation_reason' => 'Organiser deleted their account',
+        ]);
+        $cancelledGame->participants()->attach($viewer->id, ['is_waiting' => false]);
+
+        $recommendedOpen = GameEvent::factory()->create([
+            'game_type_id' => $type->id,
+            'organiser_id' => $organiser->id,
+            'title' => 'Recommended Open Game',
+            'starts_at' => now()->addDays(4),
+            'latitude' => 51.51,
+            'longitude' => -0.13,
+        ]);
+        $recommendedCancelled = GameEvent::factory()->create([
+            'game_type_id' => $type->id,
+            'organiser_id' => $organiser->id,
+            'title' => 'Recommended Cancelled Game',
+            'starts_at' => now()->addDays(5),
+            'latitude' => 51.51,
+            'longitude' => -0.13,
+            'cancelled_at' => now(),
+            'cancellation_reason' => 'Venue closed',
+        ]);
+
+        $dashboard = $this->actingAs($viewer, 'api')->getJson('/api/dashboard');
+        $dashboard->assertOk();
+        $this->assertSame(1, $dashboard->json('data.stats.upcoming_games'));
+        $this->assertSame(2, $dashboard->json('data.stats.upcoming_events'));
+        $dashboardRecommendedIds = collect($dashboard->json('data.recommended_games'))->pluck('id')->all();
+        $this->assertContains($openGame->id, $dashboardRecommendedIds);
+        $this->assertContains($recommendedOpen->id, $dashboardRecommendedIds);
+        $this->assertNotContains($cancelledGame->id, $dashboardRecommendedIds);
+        $this->assertNotContains($recommendedCancelled->id, $dashboardRecommendedIds);
+        $dashboardActivityIds = collect($dashboard->json('data.activity'))->pluck('id')->all();
+        $this->assertContains($openGame->id, $dashboardActivityIds);
+        $this->assertContains($recommendedOpen->id, $dashboardActivityIds);
+        $this->assertNotContains($cancelledGame->id, $dashboardActivityIds);
+        $this->assertNotContains($recommendedCancelled->id, $dashboardActivityIds);
+
+        $stats = $this->actingAs($viewer, 'api')->getJson('/api/dashboard/stats');
+        $stats->assertOk();
+        $this->assertSame(1, $stats->json('data.upcoming_games'));
+        $this->assertSame(2, $stats->json('data.upcoming_events'));
+
+        $upcoming = $this->actingAs($viewer, 'api')->getJson('/api/dashboard/upcoming-games');
+        $upcoming->assertOk();
+        $this->assertSame([$openGame->id], collect($upcoming->json('data'))->pluck('id')->all());
+
+        $recommended = $this->actingAs($viewer, 'api')->getJson('/api/dashboard/recommended-games?limit=10');
+        $recommended->assertOk();
+        $this->assertSame([$recommendedOpen->id], collect($recommended->json('data'))->pluck('id')->all());
+
+        $activity = $this->actingAs($viewer, 'api')->getJson('/api/dashboard/activity?limit=10');
+        $activity->assertOk();
+        $activityIds = collect($activity->json('data'))->pluck('id')->all();
+        $this->assertContains($openGame->id, $activityIds);
+        $this->assertContains($recommendedOpen->id, $activityIds);
+        $this->assertNotContains($cancelledGame->id, $activityIds);
+        $this->assertNotContains($recommendedCancelled->id, $activityIds);
+
+        $nearby = $this->actingAs($viewer, 'api')->getJson('/api/location/nearby-events');
+        $nearby->assertOk();
+        $nearbyIds = collect($nearby->json('data'))->pluck('id')->all();
+        $this->assertContains($openGame->id, $nearbyIds);
+        $this->assertContains($recommendedOpen->id, $nearbyIds);
+        $this->assertNotContains($cancelledGame->id, $nearbyIds);
+        $this->assertNotContains($recommendedCancelled->id, $nearbyIds);
+    }
+
+    public function test_game_detail_returns_a_clean_cancelled_state(): void
+    {
+        $viewer = User::factory()->create();
+        $organiser = User::factory()->create();
+        $type = GameType::factory()->create(['name' => 'Tennis']);
+
+        $openGame = GameEvent::factory()->create([
+            'game_type_id' => $type->id,
+            'organiser_id' => $organiser->id,
+            'starts_at' => now()->addDays(2),
+        ]);
+
+        $cancelledGame = GameEvent::factory()->create([
+            'game_type_id' => $type->id,
+            'organiser_id' => $organiser->id,
+            'starts_at' => now()->addDays(3),
+            'cancelled_at' => now(),
+            'cancellation_reason' => 'Organiser deleted their account',
+        ]);
+
+        $this->actingAs($viewer, 'api')
+            ->getJson("/api/events/{$openGame->id}")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'open')
+            ->assertJsonPath('data.is_cancelled', false)
+            ->assertJsonPath('data.cancelled_at', null)
+            ->assertJsonPath('data.cancellation_reason', null)
+            ->assertJsonPath('data.user_participation.can_join', true);
+
+        $this->actingAs($viewer, 'api')
+            ->getJson("/api/events/{$cancelledGame->id}")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'cancelled')
+            ->assertJsonPath('data.is_cancelled', true)
+            ->assertJsonPath('data.cancellation_reason', 'Organiser deleted their account')
+            ->assertJsonPath('data.user_participation.can_join', false)
+            ->assertJsonPath('data.cancelled_at', $cancelledGame->fresh()->cancelled_at->format('Y-m-d H:i:s'));
+    }
 }
