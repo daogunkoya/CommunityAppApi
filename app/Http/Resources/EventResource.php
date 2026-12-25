@@ -57,6 +57,10 @@ class EventResource extends JsonResource
             'skill_level_label' => $this->skill_level instanceof \App\Enums\SkillLevel ? $this->skill_level->label() : 'Unknown',
             'venue_booked' => (bool) $this->venue_booked,
             'notes' => $this->notes,
+            'status' => $this->cancelled_at ? 'cancelled' : 'open',
+            'cancelled_at' => $this->cancelled_at?->format('Y-m-d H:i:s'),
+            'cancellation_reason' => $this->cancellation_reason,
+            'is_cancelled' => (bool) $this->cancelled_at,
             'max_participants' => $this->max_participants,
             'current_participants' => $this->participants()->count(),
             'waiting_list_enabled' => (bool) $this->waiting_list_enabled,
@@ -77,7 +81,7 @@ class EventResource extends JsonResource
             'user_participation' => [
                 'is_participating' => (bool) ($user ? $this->participants()->where('user_id', $user->id)->exists() : false),
                 'is_waiting' => (bool) ($user ? $this->participants()->where('user_id', $user->id)->where('is_waiting', true)->exists() : false),
-                'can_join' => (bool) ($user && ! $this->participants()->where('user_id', $user->id)->exists() &&
+                'can_join' => (bool) ($user && ! $this->cancelled_at && ! $this->participants()->where('user_id', $user->id)->exists() &&
                     (! $this->max_participants || $this->participants()->count() < $this->max_participants)),
             ],
             'created_at' => $this->created_at->format('Y-m-d H:i:s'),

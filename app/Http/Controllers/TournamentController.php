@@ -138,10 +138,17 @@ class TournamentController extends Controller
                 $query->where('organiser_id', $user->id);
             }
 
-            // Order by featured first, then by start date
-            $query->orderBy('is_featured', 'desc')
-                ->orderBy('starts_at', 'asc');
+            // Prefer upcoming active tournaments, then featured among those.
+            $inactiveStatuses = ['cancelled', 'completed', 'rejected', 'draft'];
+            $query->orderByRaw(
+                'CASE WHEN starts_at > ? AND status NOT IN (?, ?, ?, ?) THEN 0 ELSE 1 END',
+                [now(), ...$inactiveStatuses]
+            )->orderByRaw(
+                'CASE WHEN is_featured = 1 AND starts_at > ? AND status NOT IN (?, ?, ?, ?) THEN 0 ELSE 1 END',
+                [now(), ...$inactiveStatuses]
+            )->orderBy('starts_at', 'asc');
 
+            $featuredTournament = $this->chooseFeaturedTournament(clone $query);
             $tournaments = $query->paginate($perPage, ['*'], 'page', $page);
 
             // Get user interests for response metadata
@@ -182,7 +189,7 @@ class TournamentController extends Controller
                         'skill_level_label' => $tournament->skill_level_label,
                         'status' => $tournament->status,
                         'status_color' => $tournament->status_color,
-                        'is_featured' => $tournament->is_featured,
+                        'is_featured' => $this->isUpcomingActiveTournament($tournament) && $tournament->is_featured,
                         'registration_enabled' => $tournament->registration_enabled,
                         'waiting_list_enabled' => $tournament->waiting_list_enabled,
                         'registration_progress' => $tournament->registration_progress,
@@ -212,6 +219,7 @@ class TournamentController extends Controller
                         'count' => count($interestNames),
                         'has_interests' => $hasInterests,
                     ],
+                    'featured_tournament_id' => $featuredTournament?->id,
                     'message' => $hasInterests
                         ? 'Showing tournaments for your interests: '.implode(', ', $interestNames)
                         : 'Showing all tournaments. Set your sport interests for personalized content.',
@@ -288,7 +296,7 @@ class TournamentController extends Controller
                     'cancellation_reason' => $tournament->cancellation_reason,
                     'cancelled_at' => $tournament->cancelled_at?->format('Y-m-d H:i:s'),
                     'status_color' => $tournament->status_color,
-                    'is_featured' => $tournament->is_featured,
+                    'is_featured' => $this->isUpcomingActiveTournament($tournament) && $tournament->is_featured,
                     'rules' => $tournament->rules,
                     'format' => $tournament->format,
                     'bracket_type' => $tournament->bracket_type,
@@ -1215,7 +1223,7 @@ class TournamentController extends Controller
             'skill_level_label' => $tournament->skill_level_label,
             'status' => $tournament->status,
             'status_color' => $tournament->status_color,
-            'is_featured' => $tournament->is_featured,
+            'is_featured' => $this->isUpcomingActiveTournament($tournament) && $tournament->is_featured,
             'registration_enabled' => $tournament->registration_enabled,
             'waiting_list_enabled' => $tournament->waiting_list_enabled,
             'registration_progress' => $tournament->registration_progress,
@@ -1257,5 +1265,21 @@ class TournamentController extends Controller
             'created_at' => $tournament->created_at->toDateTimeString(),
             'updated_at' => $tournament->updated_at->toDateTimeString(),
         ];
+    }
+
+    private function isUpcomingActiveTournament(Tournament $tournament): bool
+    {
+        return (bool) $tournament->starts_at?->isFuture()
+            && ! in_array($tournament->status, ['cancelled', 'completed', 'rejected', 'draft'], true);
+    }
+
+    private function chooseFeaturedTournament($query): ?Tournament
+    {
+        return (clone $query)
+            ->where('starts_at', '>', now())
+            ->whereNotIn('status', ['cancelled', 'completed', 'rejected', 'draft'])
+            ->orderByDesc('is_featured')
+            ->orderBy('starts_at')
+            ->first();
     }
 }

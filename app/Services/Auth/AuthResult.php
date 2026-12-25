@@ -13,7 +13,9 @@ class AuthResult implements AuthResultInterface
         private bool $successful,
         private ?User $user = null,
         private ?string $token = null,
-        private ?string $error = null
+        private ?string $error = null,
+        private int $status = 401,
+        private array $extra = [],
     ) {}
 
     public function isSuccessful(): bool
@@ -41,8 +43,21 @@ class AuthResult implements AuthResultInterface
         return new self(true, $user, $token);
     }
 
-    public static function failure(string $error): self
+    public function getStatus(): int
     {
-        return new self(false, error: $error);
+        return $this->status;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function getExtra(): array
+    {
+        return $this->extra;
+    }
+
+    public static function failure(string $error, int $status = 401, array $extra = []): self
+    {
+        return new self(false, error: $error, status: $status, extra: $extra);
     }
 }

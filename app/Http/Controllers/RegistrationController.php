@@ -239,12 +239,25 @@ class RegistrationController extends Controller
                 ->first();
 
             if (! $user) {
+                $dobCheck = \App\Support\DateOfBirth::validateForNewAccount(
+                    \App\Support\DateOfBirth::from(array_merge($request->all(), $userData))
+                );
+                if (! $dobCheck['ok']) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => $dobCheck['message'],
+                        'requires_date_of_birth' => $dobCheck['requires_date_of_birth'],
+                        'errors' => $dobCheck['errors'],
+                    ], $dobCheck['status']);
+                }
+
                 // Create new user
                 $user = User::create([
                     'name' => $userData['name'] ?? $userData['full_name'] ?? 'User',
                     'email' => $userData['email'],
                     'auth_provider' => $provider,
                     'auth_provider_id' => $userData['id'],
+                    'date_of_birth' => \App\Support\DateOfBirth::from(array_merge($request->all(), $userData)),
                     'email_verified_at' => now(),
                     'password' => Hash::make(Str::random(32)), // Random password for social users
                 ]);

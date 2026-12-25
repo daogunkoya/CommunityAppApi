@@ -547,8 +547,9 @@ class QaReportDefectsTest extends TestCase
         $blocked->assertOk();
         $this->assertFalse($blocked->headers->has('Access-Control-Allow-Origin'));
 
-        $this->get('/api/game-types')
-            ->assertHeader('Access-Control-Allow-Origin', '*');
+        $noOrigin = $this->get('/api/game-types');
+        $noOrigin->assertOk();
+        $this->assertFalse($noOrigin->headers->has('Access-Control-Allow-Origin'));
     }
 
     public function test_password_change_disable_and_delete_end_sessions(): void
@@ -647,6 +648,7 @@ class QaReportDefectsTest extends TestCase
         $accepted = $adapter->authenticate([
             'access_token' => 'header.'.$acceptedPayload.'.signature',
             'provider_id' => 'google-sub-9',
+            'date_of_birth' => '1990-01-01',
             'profile' => [
                 'email' => 'google.sign.in@example.com',
                 'first_name' => 'Grace',
@@ -689,6 +691,7 @@ class QaReportDefectsTest extends TestCase
         $callback = $this->postJson('/api/auth/google/callback', [
             'code' => 'valid-looking-code',
             'redirect_uri' => 'https://matchgrinder.com/auth/google/callback',
+            'date_of_birth' => '1990-01-01',
         ]);
 
         $callback->assertOk()->assertJsonPath('success', true);

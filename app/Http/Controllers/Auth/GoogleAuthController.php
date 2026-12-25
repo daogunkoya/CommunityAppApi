@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Support\DateOfBirth;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
@@ -96,6 +97,16 @@ class GoogleAuthController extends Controller
                         'profile_picture' => $userInfo['picture'] ?? null,
                     ]);
                 } else {
+                    $dobCheck = DateOfBirth::validateForNewAccount(DateOfBirth::from($request->all()));
+                    if (! $dobCheck['ok']) {
+                        return response()->json([
+                            'success' => false,
+                            'message' => $dobCheck['message'],
+                            'requires_date_of_birth' => $dobCheck['requires_date_of_birth'],
+                            'errors' => $dobCheck['errors'],
+                        ], $dobCheck['status']);
+                    }
+
                     // Create new user
                     $user = User::create([
                         'first_name' => $userInfo['given_name'] ?? '',
@@ -105,6 +116,7 @@ class GoogleAuthController extends Controller
                         'auth_provider' => 'google',
                         'auth_provider_id' => $userInfo['id'],
                         'profile_picture' => $userInfo['picture'] ?? null,
+                        'date_of_birth' => DateOfBirth::from($request->all()),
                         'is_active' => true,
                     ]);
                 }

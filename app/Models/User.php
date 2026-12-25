@@ -416,14 +416,14 @@ class User extends Authenticatable implements MustVerifyEmail
         }
 
         // Use absolute difference to handle past timestamps correctly
-        $diff = abs(now()->diffInMinutes($this->last_seen_at));
+        $diff = (int) abs(now()->diffInMinutes($this->last_seen_at));
 
         if ($diff < 1) {
             return 'Just now';
         } elseif ($diff < 60) {
             return $diff.'m ago';
         } elseif ($diff < 1440) { // 24 hours
-            return abs(now()->diffInHours($this->last_seen_at)).'h ago';
+            return (int) abs(now()->diffInHours($this->last_seen_at)).'h ago';
         } else {
             return $this->last_seen_at->format('M j, Y');
         }

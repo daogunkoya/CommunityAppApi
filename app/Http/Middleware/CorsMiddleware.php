@@ -43,7 +43,6 @@ class CorsMiddleware
         ];
 
         $origin = $request->header('Origin');
-        $userAgent = $request->header('User-Agent', '');
 
         // Check if origin is from Expo (mobile apps)
         $isExpoOrigin = $origin && (
@@ -55,24 +54,15 @@ class CorsMiddleware
             str_starts_with($origin, 'http://172.')
         );
 
-        // Check if request is from TestFlight or production iOS app (no Origin header)
-        $isMobileApp = ! $origin || str_contains($userAgent, 'TestFlight') ||
-            str_contains($userAgent, 'MatchGrinder') ||
-            str_contains($userAgent, 'com.matchgrinder.mobile');
-
-        // Set CORS headers: use * to accept requests from anywhere (web + iPhone/Android)
-        if ($this->allowAllOrigins || $isMobileApp) {
-            // Accept all origins (required for mobile apps and arbitrary clients)
-            // Note: cannot use Access-Control-Allow-Credentials: true with '*' (CORS spec)
-            $response->headers->set('Access-Control-Allow-Origin', $origin ?: '*');
-            // Do not set Allow-Credentials when using * (browsers would reject it)
-        } elseif ($origin && (in_array($origin, $allowedOrigins) || $isExpoOrigin)) {
+        // Echo an allowed browser origin only. Native apps do not send Origin and
+        // do not need Access-Control-Allow-Origin. Never fall back to '*'.
+        if ($origin && ($this->allowAllOrigins || in_array($origin, $allowedOrigins, true) || $isExpoOrigin)) {
             $response->headers->set('Access-Control-Allow-Origin', $origin);
             $response->headers->set('Access-Control-Allow-Credentials', 'true');
-        } elseif ($origin) {
-            // Unknown origin when not allowing all - no CORS header (browser will block)
+            $response->headers->set('Vary', 'Origin');
         } else {
-            $response->headers->set('Access-Control-Allow-Origin', '*');
+            $response->headers->remove('Access-Control-Allow-Origin');
+            $response->headers->remove('Access-Control-Allow-Credentials');
         }
 
         $response->headers->set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS, PATCH');

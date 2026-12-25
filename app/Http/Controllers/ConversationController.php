@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Models\Community;
 use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\TypingIndicator;
 use App\Models\User;
+use App\Support\CommunityMembership;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -24,9 +26,20 @@ class ConversationController extends Controller
         $user = $request->user();
         $perPage = (int) $request->get('per_page', 20);
 
+        $memberCommunityIds = $user->communities()
+            ->wherePivot('is_active', true)
+            ->pluck('communities.id');
+
         $conversations = Conversation::whereHas('participants', function ($query) use ($user) {
             $query->where('users.id', $user->id);
         })
+            ->where(function ($query) use ($memberCommunityIds) {
+                $query->where('type', '!=', 'community')
+                    ->orWhere(function ($communityChat) use ($memberCommunityIds) {
+                        $communityChat->where('type', 'community')
+                            ->whereIn('context_id', $memberCommunityIds);
+                    });
+            })
             ->with(['participants', 'lastMessage'])
             ->withCount([
                 'messages as unread_count' => function ($query) use ($user) {
@@ -73,6 +86,10 @@ class ConversationController extends Controller
             ])
             ->findOrFail($conversationId);
 
+        if ($denied = $this->denyCommunityAccess($user, $conversation)) {
+            return $denied;
+        }
+
         return response()->json([
             'success' => true,
             'data' => $this->formatConversation($conversation, $user, (int) $conversation->unread_count),
@@ -93,6 +110,41 @@ class ConversationController extends Controller
                 'participant_ids.*' => 'integer|exists:users,id',
                 'context_id' => 'required_if:type,community|prohibited_unless:type,community|integer',
             ]);
+
+            if ($data['type'] === 'community') {
+                $community = Community::find($data['context_id']);
+                if (! $community) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Validation failed',
+                        'errors' => ['context_id' => ['The selected community does not exist.']],
+                    ], 422);
+                }
+
+                if (! CommunityMembership::isMember($user, (int) $community->id)) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'You must be a member of this community to open its chat.',
+                    ], 403);
+                }
+
+                $existingCommunityChat = Conversation::query()
+                    ->where('type', 'community')
+                    ->where('context_id', $community->id)
+                    ->orderBy('id')
+                    ->first();
+
+                if ($existingCommunityChat) {
+                    if (! $existingCommunityChat->participants()->where('users.id', $user->id)->exists()) {
+                        $existingCommunityChat->participants()->attach($user->id);
+                    }
+
+                    return response()->json([
+                        'success' => true,
+                        'data' => $this->formatConversation($existingCommunityChat->load(['participants', 'lastMessage']), $user),
+                    ]);
+                }
+            }
 
             // For direct conversations, check if one already exists
             if ($data['type'] === 'direct' && isset($data['participant_ids']) && count($data['participant_ids']) === 1) {
@@ -152,6 +204,10 @@ class ConversationController extends Controller
         $conversation = Conversation::whereHas('participants', function ($query) use ($user) {
             $query->where('users.id', $user->id);
         })->findOrFail($conversationId);
+
+        if ($denied = $this->denyCommunityAccess($user, $conversation)) {
+            return $denied;
+        }
 
         $messages = $conversation->messages()
             ->with('user')
@@ -245,6 +301,10 @@ class ConversationController extends Controller
             $query->where('users.id', $user->id);
         })->with(['participants'])->findOrFail($conversationId);
 
+        if ($denied = $this->denyCommunityAccess($user, $conversation)) {
+            return $denied;
+        }
+
         $participants = $conversation->participants->map(function ($participant) {
             return [
                 'id' => $participant->id,
@@ -271,6 +331,10 @@ class ConversationController extends Controller
         $conversation = Conversation::whereHas('participants', function ($query) use ($user) {
             $query->where('users.id', $user->id);
         })->findOrFail($conversationId);
+
+        if ($denied = $this->denyCommunityAccess($user, $conversation)) {
+            return $denied;
+        }
 
         // Mark all unread messages as read
         $updatedCount = $conversation->messages()
@@ -301,6 +365,10 @@ class ConversationController extends Controller
         $conversation = Conversation::whereHas('participants', function ($query) use ($user) {
             $query->where('users.id', $user->id);
         })->findOrFail($conversationId);
+
+        if ($denied = $this->denyCommunityAccess($user, $conversation)) {
+            return $denied;
+        }
 
         $message = $conversation->messages()->create([
             'user_id' => $user->id,
@@ -451,7 +519,7 @@ class ConversationController extends Controller
         }
 
         $lastSeenCarbon = Carbon::parse($lastSeenAt);
-        $diffMinutes = abs(now()->diffInMinutes($lastSeenCarbon));
+        $diffMinutes = (int) abs(now()->diffInMinutes($lastSeenCarbon));
 
         if ($diffMinutes < 1) {
             return 'Just now';
@@ -459,12 +527,24 @@ class ConversationController extends Controller
             return $diffMinutes.'m ago';
         } elseif ($diffMinutes < 1440) {
             // Round to nearest hour for better display
-            $diffHours = round(abs(now()->diffInHours($lastSeenCarbon)));
+            $diffHours = (int) round(abs(now()->diffInHours($lastSeenCarbon)));
 
             return $diffHours.'h ago';
         } else {
             return $lastSeenCarbon->format('M j, Y');
         }
+    }
+
+    private function denyCommunityAccess(User $user, Conversation $conversation)
+    {
+        if (CommunityMembership::canAccessConversation($user, $conversation)) {
+            return null;
+        }
+
+        return response()->json([
+            'success' => false,
+            'message' => 'You must be a member of this community to view its chat.',
+        ], 403);
     }
 
     /**
@@ -505,6 +585,10 @@ class ConversationController extends Controller
             $query->where('users.id', $user->id);
         })->findOrFail($conversationId);
 
+        if ($denied = $this->denyCommunityAccess($user, $conversation)) {
+            return $denied;
+        }
+
         // Start typing indicator
         TypingIndicator::startTyping($user->id, $conversationId, 'conversation');
 
@@ -526,6 +610,10 @@ class ConversationController extends Controller
             $query->where('users.id', $user->id);
         })->findOrFail($conversationId);
 
+        if ($denied = $this->denyCommunityAccess($user, $conversation)) {
+            return $denied;
+        }
+
         // Stop typing indicator
         TypingIndicator::stopTyping($user->id, $conversationId, 'conversation');
 
@@ -546,6 +634,10 @@ class ConversationController extends Controller
         $conversation = Conversation::whereHas('participants', function ($query) use ($user) {
             $query->where('users.id', $user->id);
         })->findOrFail($conversationId);
+
+        if ($denied = $this->denyCommunityAccess($user, $conversation)) {
+            return $denied;
+        }
 
         // Get active typing users (excluding current user)
         $typingUsers = TypingIndicator::getActiveTypingUsers($conversationId, 'conversation')

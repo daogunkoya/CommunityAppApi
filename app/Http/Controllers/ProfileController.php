@@ -330,18 +330,13 @@ class ProfileController extends Controller
         }
     }
 
-    public function destroy(Request $request): JsonResponse
+    public function destroy(Request $request, \App\Actions\Auth\DeleteAccountAction $action): JsonResponse
     {
         try {
             /** @var \App\Models\User $user */
             $user = $request->user();
 
-            if ($user->profile_picture && ! str_starts_with($user->profile_picture, 'http')) {
-                Storage::disk('public')->delete($user->profile_picture);
-            }
-
-            $user->revokeAllAccessTokens();
-            $user->delete();
+            $action->execute($user);
 
             return response()->json([
                 'success' => true,

@@ -84,18 +84,18 @@ class DashboardController extends Controller
             // Get total events count
             $totalEvents = GameEvent::count();
 
-            // Get upcoming events count (next 7 days)
-            $upcomingEvents = GameEvent::where('starts_at', '>=', now())
-                ->where('starts_at', '<=', now()->addDays(7))
-                ->count();
+            // Count every future game and upcoming tournament, not only the next 7 days.
+            $upcomingEvents = $this->countUpcomingEvents();
 
             $upcomingGames = $user->joinedEvents()
                 ->where('game_events.starts_at', '>=', now())
+                ->whereNull('game_events.cancelled_at')
                 ->count();
 
             // Get events this week
-            $eventsThisWeek = GameEvent::where('starts_at', '>=', now()->startOfWeek())
+            $eventsThisWeek = GameEvent::where('starts_at', '>=', now())
                 ->where('starts_at', '<=', now()->endOfWeek())
+                ->whereNull('cancelled_at')
                 ->count();
 
             // Get total participants across all events
@@ -189,6 +189,7 @@ class DashboardController extends Controller
             $gameEvents = GameEvent::with(['organiser', 'gameType', 'participants'])
                 ->whereIn('game_type_id', $userInterestIds)
                 ->whereNotIn('organiser_id', $blockedUserIds) // Exclude blocked users
+                ->whereNull('cancelled_at')
                 ->when($user->latitude && $user->longitude && $user->radius, function ($query) use ($user) {
                     $earthRadius = 6371;
 
@@ -309,6 +310,7 @@ class DashboardController extends Controller
             if (empty($userInterestIds)) {
                 $games = GameEvent::with(['organiser', 'gameType', 'participants'])
                     ->where('starts_at', '>=', now())
+                    ->whereNull('cancelled_at')
                     ->orderBy('starts_at', 'asc')
                     ->limit($limit)
                     ->get();
@@ -316,6 +318,7 @@ class DashboardController extends Controller
                 $games = GameEvent::with(['organiser', 'gameType', 'participants'])
                     ->whereIn('game_type_id', $userInterestIds)
                     ->where('starts_at', '>=', now())
+                    ->whereNull('cancelled_at')
                     ->where('organiser_id', '!=', $user->id)
                     ->whereDoesntHave('participants', function ($query) use ($user) {
                         $query->where('user_id', $user->id);
@@ -439,6 +442,7 @@ class DashboardController extends Controller
             $games = $user->joinedEvents()
                 ->with(['organiser', 'gameType', 'participants'])
                 ->where('game_events.starts_at', '>=', now())
+                ->whereNull('game_events.cancelled_at')
                 ->orderBy('game_events.starts_at', 'asc')
                 ->limit($limit)
                 ->get()
@@ -521,6 +525,7 @@ class DashboardController extends Controller
     {
         $games = GameEvent::with(['organiser', 'gameType'])
             ->where('starts_at', '>=', now())
+            ->whereNull('cancelled_at')
             ->orderBy('created_at', 'desc')
             ->limit($limit)
             ->get()
@@ -593,6 +598,16 @@ class DashboardController extends Controller
         }
     }
 
+    private function countUpcomingEvents(): int
+    {
+        $upcomingGames = GameEvent::where('starts_at', '>=', now())->whereNull('cancelled_at')->count();
+        $upcomingTournaments = Tournament::where('starts_at', '>=', now())
+            ->whereNotIn('status', ['cancelled', 'completed', 'rejected', 'draft'])
+            ->count();
+
+        return $upcomingGames + $upcomingTournaments;
+    }
+
     /**
      * Helper: Get stats data for unified dashboard
      */
@@ -602,6 +617,7 @@ class DashboardController extends Controller
         if ($user) {
             $upcomingGames = $user->joinedEvents()
                 ->where('game_events.starts_at', '>=', now())
+                ->whereNull('game_events.cancelled_at')
                 ->count();
         }
 
@@ -611,12 +627,11 @@ class DashboardController extends Controller
                 ->where('last_seen_at', '>=', now()->subMinutes(5))
                 ->count(),
             'total_events' => GameEvent::count(),
-            'upcoming_events' => GameEvent::where('starts_at', '>=', now())
-                ->where('starts_at', '<=', now()->addDays(7))
-                ->count(),
+            'upcoming_events' => $this->countUpcomingEvents(),
             'upcoming_games' => $upcomingGames,
-            'events_this_week' => GameEvent::where('starts_at', '>=', now()->startOfWeek())
+            'events_this_week' => GameEvent::where('starts_at', '>=', now())
                 ->where('starts_at', '<=', now()->endOfWeek())
+                ->whereNull('cancelled_at')
                 ->count(),
             'success_rate' => $this->calculateSuccessRate(),
             'community_rating' => 4.8,
@@ -638,6 +653,7 @@ class DashboardController extends Controller
         $games = GameEvent::with(['organiser', 'gameType'])
             ->whereIn('game_type_id', $interests)
             ->where('starts_at', '>=', now())
+            ->whereNull('cancelled_at')
             ->orderBy('created_at', 'desc')
             ->limit($limit)
             ->get()
@@ -674,6 +690,7 @@ class DashboardController extends Controller
         return GameEvent::with(['organiser', 'gameType', 'participants'])
             ->whereIn('game_type_id', $interests)
             ->where('starts_at', '>=', now())
+            ->whereNull('cancelled_at')
             ->where('organiser_id', '!=', $user->id)
             ->orderBy('starts_at', 'asc')
             ->limit($limit)
