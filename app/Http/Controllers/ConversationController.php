@@ -33,11 +33,18 @@ class ConversationController extends Controller
         $conversations = Conversation::whereHas('participants', function ($query) use ($user) {
             $query->where('users.id', $user->id);
         })
-            ->where(function ($query) use ($memberCommunityIds) {
+            ->where(function ($query) use ($memberCommunityIds, $user) {
                 $query->where('type', '!=', 'community')
                     ->orWhere(function ($communityChat) use ($memberCommunityIds) {
                         $communityChat->where('type', 'community')
                             ->whereIn('context_id', $memberCommunityIds);
+                    })
+                    ->orWhere(function ($orphanCommunityChat) use ($user) {
+                        $orphanCommunityChat->where('type', 'community')
+                            ->whereNull('context_id')
+                            ->whereHas('participants', function ($participants) use ($user) {
+                                $participants->where('users.id', $user->id);
+                            });
                     });
             })
             ->with(['participants', 'lastMessage'])

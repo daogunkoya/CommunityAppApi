@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\UserDevice;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 
@@ -9,6 +10,8 @@ class NotificationSettingsController extends Controller
 {
     /**
      * Register or update an Expo Push Token for the authenticated user.
+     * Tokens are unique per device, so a phone that signs in as another user
+     * is reassigned instead of failing the unique constraint.
      */
     public function registerDevice(Request $request): JsonResponse
     {
@@ -20,10 +23,10 @@ class NotificationSettingsController extends Controller
 
         $user = $request->user();
 
-        // Use updateOrCreate to ensure we don't duplicate tokens for the same user
-        $device = $user->devices()->updateOrCreate(
+        $device = UserDevice::updateOrCreate(
             ['expo_push_token' => $validated['expo_push_token']],
             [
+                'user_id' => $user->id,
                 'device_model' => $validated['device_model'] ?? null,
                 'platform' => $validated['platform'] ?? null,
                 'last_active_at' => now(),
@@ -35,6 +38,31 @@ class NotificationSettingsController extends Controller
             'success' => true,
             'message' => 'Device push token registered successfully.',
             'data' => $device
+        ]);
+    }
+
+    /**
+     * Remove Expo push token rows for the authenticated user.
+     * If expo_push_token is given, delete that token only when it belongs to this user.
+     * If omitted, delete every device row for this user. Always returns 200.
+     */
+    public function unregisterDevice(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'expo_push_token' => 'nullable|string',
+        ]);
+
+        $query = $request->user()->devices();
+
+        if (! empty($validated['expo_push_token'])) {
+            $query->where('expo_push_token', $validated['expo_push_token']);
+        }
+
+        $query->delete();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Device push token removed successfully.',
         ]);
     }
 

@@ -27,6 +27,7 @@ Route::middleware('auth:api')->group(function () {
 
     // Device & Notification Settings
     Route::post('/user/device-token', [NotificationSettingsController::class, 'registerDevice']);
+    Route::delete('/user/device-token', [NotificationSettingsController::class, 'unregisterDevice']);
     Route::get('/user/notification-preferences', [NotificationSettingsController::class, 'getPreferences']);
     Route::put('/user/notification-preferences', [NotificationSettingsController::class, 'updatePreferences']);
 

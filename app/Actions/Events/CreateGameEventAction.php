@@ -42,7 +42,6 @@ class CreateGameEventAction
                 );
 
                 $communityId = $community->id;
-                CommunityMembership::ensureMember($user, $community);
             }
 
             $eventData = array_merge($data, [

@@ -39,6 +39,11 @@ class EventResource extends JsonResource
             'id' => $this->id,
             'title' => $this->title ?: (($this->gameType && $this->gameType->name) ? $this->gameType->name.' Game' : 'Game Event'),
             'sport' => ($this->gameType && $this->gameType->name) ? $this->gameType->name : 'Unknown Sport',
+            'game_type_id' => $this->game_type_id,
+            'game_type' => $this->gameType ? [
+                'id' => $this->gameType->id,
+                'name' => $this->gameType->name,
+            ] : null,
             'location' => $this->location,
             'address' => $this->address,
             'city' => $this->city,

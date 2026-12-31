@@ -47,8 +47,13 @@ class CommunityMembership
             return true;
         }
 
+        // A community chat with no community id cannot be membership-checked.
+        // Allow only people already listed on conversation_participants; everyone
+        // else stays out so the chat is never opened to all users.
         if (! $conversation->context_id) {
-            return false;
+            return $conversation->participants()
+                ->where('users.id', $user->id)
+                ->exists();
         }
 
         return self::isMember($user, (int) $conversation->context_id);
