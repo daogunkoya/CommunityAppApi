@@ -216,6 +216,14 @@ class QaApiFollowUpFixesTest extends TestCase
             'user_id' => $organiser->id,
             'community_id' => $community->id,
         ]);
+        $this->assertDatabaseHas('conversations', [
+            'id' => $communityChat->id,
+            'type' => 'community',
+            'context_id' => $community->id,
+        ]);
+        $this->assertSame(1, Conversation::where('type', 'community')
+            ->where('context_id', $community->id)
+            ->count());
         $this->assertDatabaseMissing('conversation_participants', [
             'conversation_id' => $communityChat->id,
             'user_id' => $organiser->id,

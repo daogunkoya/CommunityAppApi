@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\Community;
 use App\Models\User;
 use App\Models\GameEvent;
 use App\Models\GameType;
@@ -88,6 +89,48 @@ test('authenticated user can create event and auto-creates resources', function 
         'name' => 'Wembley Ballers - Community Chat',
         'type' => 'community'
     ]);
+
+    $community = Community::where('name', 'Wembley Ballers')->first();
+    $communityChat = Conversation::where('type', 'community')
+        ->where('context_id', $community->id)
+        ->first();
+    $this->assertNotNull($communityChat);
+
+    // Creating a game must not auto-join the organiser as a community member.
+    $this->assertDatabaseMissing('user_communities', [
+        'user_id' => $user->id,
+        'community_id' => $community->id,
+    ]);
+    $this->assertDatabaseMissing('conversation_participants', [
+        'conversation_id' => $communityChat->id,
+        'user_id' => $user->id,
+    ]);
+
+    // Community chat stays members-only.
+    $this->postJson("/api/conversations/{$communityChat->id}/messages", [
+        'content' => 'Anyone for a kickabout?',
+    ])->assertNotFound();
+    $this->postJson('/api/conversations', [
+        'type' => 'community',
+        'name' => 'Wembley Ballers - Community Chat',
+        'context_id' => $community->id,
+    ])->assertForbidden();
+
+    $member = User::factory()->create();
+    $member->communities()->attach($community->id, [
+        'is_primary' => true,
+        'is_active' => true,
+        'joined_at' => now(),
+    ]);
+    Passport::actingAs($member);
+    $this->postJson('/api/conversations', [
+        'type' => 'community',
+        'name' => 'Wembley Ballers - Community Chat',
+        'context_id' => $community->id,
+    ])->assertOk()->assertJsonPath('data.id', $communityChat->id);
+    $this->postJson("/api/conversations/{$communityChat->id}/messages", [
+        'content' => 'See you at Wembley',
+    ])->assertOk();
 
     // Check User joined event
     $this->assertDatabaseHas('game_event_participants', [
