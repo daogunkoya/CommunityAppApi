@@ -37,9 +37,9 @@ class GameTypeFactory extends Factory
         $sport = fake()->randomElement(array_keys($sports));
 
         return [
-            'name' => $sport,
+            'name' => $sport.' '.fake()->unique()->numerify('######'),
             'description' => $sports[$sport],
-            'icon_path' => '/icons/' . strtolower(str_replace(' ', '-', $sport)) . '.svg',
+            'icon_path' => '/icons/'.strtolower(str_replace(' ', '-', $sport)).'.svg',
         ];
     }
 

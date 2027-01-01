@@ -7,6 +7,7 @@ namespace App\Http\Controllers;
 use App\Actions\Events\CreateGameEventAction;
 use App\Actions\Events\JoinGameEventAction;
 use App\Actions\Events\LeaveGameEventAction;
+use App\Actions\Events\PromoteWaitingListAction;
 use App\Http\Requests\Events\StoreEventRequest;
 use App\Http\Requests\Events\UpdateEventRequest;
 use App\Http\Resources\EventResource;
@@ -14,12 +15,15 @@ use App\Models\Community;
 use App\Models\GameEvent;
 use App\Models\GameType;
 use App\Models\User;
+use App\Notifications\GameCancelledNotification;
+use App\Notifications\NewCommentNotification;
 use App\Repositories\GameEventRepository;
 use App\Services\ContentFilterService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
 
 class GameEventController extends Controller
@@ -62,7 +66,7 @@ class GameEventController extends Controller
             $blockedUserIds = $user ? $user->blockedUsers()->pluck('blocked_user_id')->toArray() : [];
 
             $query = GameEvent::with(['gameType', 'organiser', 'participants', 'community'])
-                ->where('starts_at', '>', now()->startOfMinute())
+                ->where('starts_at', '>', \App\Support\EventWallClock::now()->startOfMinute()->format('Y-m-d H:i:s'))
                 ->whereNull('cancelled_at')
                 ->whereHas('gameType', function ($q) {
                     $q->whereNotNull('name')->where('name', '!=', '');
@@ -157,7 +161,13 @@ class GameEventController extends Controller
                 $shouldFilter = in_array($myGamesOnly, [true, 'true', '1', 1]);
 
                 if ($shouldFilter) {
-                    $query->where('organiser_id', $user->id);
+                    $query->where(function ($myGames) use ($user) {
+                        $myGames->where('organiser_id', $user->id)
+                            ->orWhereHas('participants', function ($participants) use ($user) {
+                                $participants->where('users.id', $user->id)
+                                    ->where('game_event_participants.is_waiting', false);
+                            });
+                    });
                 }
             }
 
@@ -256,7 +266,7 @@ class GameEventController extends Controller
     /**
      * Update a game event
      */
-    public function update(UpdateEventRequest $request, GameEvent $event): JsonResponse
+    public function update(UpdateEventRequest $request, GameEvent $event, PromoteWaitingListAction $promoteWaitingList): JsonResponse
     {
         try {
             $data = $request->validated();
@@ -268,7 +278,27 @@ class GameEventController extends Controller
                 $data['notes'] ?? ''
             );
 
+            $capacityChanged = array_key_exists('max_participants', $data)
+                && (int) $data['max_participants'] !== (int) $event->max_participants;
+
+            if ($capacityChanged && $data['max_participants'] !== null) {
+                $confirmedCount = $event->participants()->wherePivot('is_waiting', false)->count();
+                if ((int) $data['max_participants'] < $confirmedCount) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Cannot lower capacity below the number of confirmed players.',
+                        'errors' => [
+                            'max_participants' => ['Cannot lower capacity below the number of confirmed players.'],
+                        ],
+                    ], 422);
+                }
+            }
+
             $event->update($data);
+
+            if (array_key_exists('max_participants', $data)) {
+                $promoteWaitingList->execute($event->fresh());
+            }
 
             return response()->json([
                 'success' => true,
@@ -300,6 +330,22 @@ class GameEventController extends Controller
                 ], 403);
             }
 
+            $isFutureGame = $event->starts_at && \App\Support\EventWallClock::isFuture($event->starts_at);
+            $participants = $event->participants()
+                ->where('users.id', '!=', $event->organiser_id)
+                ->get();
+
+            if ($isFutureGame && $participants->isNotEmpty()) {
+                try {
+                    Notification::send(
+                        $participants,
+                        new GameCancelledNotification($event->loadMissing('gameType'), 'The organiser deleted the game.')
+                    );
+                } catch (\Throwable $e) {
+                    Log::error('Game delete notification failed: '.$e->getMessage());
+                }
+            }
+
             $event->delete();
 
             return response()->json([
@@ -329,7 +375,10 @@ class GameEventController extends Controller
             $result = $action->execute($event, $request->user());
 
             if (! $result['success']) {
-                return response()->json($result, 400);
+                $status = $result['status'] ?? 400;
+                unset($result['status']);
+
+                return response()->json($result, $status);
             }
 
             return response()->json($result);
@@ -389,7 +438,7 @@ class GameEventController extends Controller
             })->sortByDesc('count')->values();
 
             // Get upcoming events count
-            $upcomingEvents = GameEvent::where('starts_at', '>=', now())->whereNull('cancelled_at')->count();
+            $upcomingEvents = GameEvent::where('starts_at', '>=', \App\Support\EventWallClock::nowString())->whereNull('cancelled_at')->count();
             $totalEvents = GameEvent::count();
             $totalParticipants = DB::table('game_event_participants')->count();
 
@@ -469,8 +518,10 @@ class GameEventController extends Controller
     public function getComments(Request $request, GameEvent $event): JsonResponse
     {
         try {
+            $blockedIds = $request->user()?->blockedEitherWayUserIds() ?? [];
             $comments = $event->comments()
                 ->with('author:id,full_name,profile_picture')
+                ->when($blockedIds !== [], fn ($query) => $query->whereNotIn('user_id', $blockedIds))
                 ->orderBy('created_at', 'desc')
                 ->get()
                 ->map(function ($comment) {
@@ -516,6 +567,14 @@ class GameEventController extends Controller
             $this->contentFilter->validateContent($validated['body']);
 
             $user = $request->user();
+            $organiser = $event->organiser;
+
+            if ($organiser && $user->hasBlockedOrIsBlockedBy($organiser)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'You cannot comment on this game because of a block between you and the organiser.',
+                ], 403);
+            }
 
             $comment = $event->comments()->create([
                 'user_id' => $user->id,
@@ -523,13 +582,14 @@ class GameEventController extends Controller
             ]);
 
             // Notify Game Organiser
-            $organiser = $event->organiser;
             if ($organiser && $organiser->id !== $user->id) {
                 $gameName = $event->gameType->name ?? 'your game';
-                $organiser->notify(new \App\Notifications\NewCommentNotification(
+                $organiser->notify(new NewCommentNotification(
                     $user,
                     $gameName,
-                    "/games/{$event->id}"
+                    "/games/{$event->id}",
+                    'game',
+                    $event->id
                 ));
             }
 

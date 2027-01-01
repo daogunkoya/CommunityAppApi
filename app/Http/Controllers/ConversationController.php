@@ -30,6 +30,8 @@ class ConversationController extends Controller
             ->wherePivot('is_active', true)
             ->pluck('communities.id');
 
+        $blockedIds = $user->blockedEitherWayUserIds();
+
         $conversations = Conversation::whereHas('participants', function ($query) use ($user) {
             $query->where('users.id', $user->id);
         })
@@ -49,9 +51,10 @@ class ConversationController extends Controller
             })
             ->with(['participants', 'lastMessage'])
             ->withCount([
-                'messages as unread_count' => function ($query) use ($user) {
+                'messages as unread_count' => function ($query) use ($user, $blockedIds) {
                     $query->where('user_id', '!=', $user->id)
                         ->whereNull('read_at');
+                    $this->excludeBlockedSenders($query, $blockedIds);
                 },
             ])
             ->orderByDesc('updated_at')
@@ -89,6 +92,7 @@ class ConversationController extends Controller
                 'messages as unread_count' => function ($query) use ($user) {
                     $query->where('user_id', '!=', $user->id)
                         ->whereNull('read_at');
+                    $this->excludeBlockedSenders($query, $user->blockedEitherWayUserIds());
                 },
             ])
             ->findOrFail($conversationId);
@@ -110,6 +114,12 @@ class ConversationController extends Controller
     {
         try {
             $user = $request->user();
+
+            // Community chats ignore participant_ids, including invalid ids.
+            if ($request->input('type') === 'community') {
+                $request->replace(collect($request->all())->except('participant_ids')->all());
+            }
+
             $data = $request->validate([
                 'type' => 'required|in:direct,group,community',
                 'name' => 'nullable|string|max:255',
@@ -153,6 +163,17 @@ class ConversationController extends Controller
                 }
             }
 
+            if (in_array($data['type'], ['direct', 'group'], true) && isset($data['participant_ids'])) {
+                foreach ($data['participant_ids'] as $participantId) {
+                    if ($user->hasBlockedOrIsBlockedBy((int) $participantId)) {
+                        return response()->json([
+                            'success' => false,
+                            'message' => 'You cannot start a conversation with this user because of a block.',
+                        ], 403);
+                    }
+                }
+            }
+
             // For direct conversations, check if one already exists
             if ($data['type'] === 'direct' && isset($data['participant_ids']) && count($data['participant_ids']) === 1) {
                 $existingConversation = Conversation::whereHas('participants', function ($query) use ($user) {
@@ -171,12 +192,15 @@ class ConversationController extends Controller
 
             $conversation = Conversation::create([
                 'type' => $data['type'],
-                'name' => $data['type'] === 'direct' ? null : ($data['name'] ?? 'Group Chat'),
+                'name' => $data['type'] === 'direct' ? null : ($data['name'] ?? ($data['type'] === 'community' ? 'Community Chat' : 'Group Chat')),
                 'context_id' => $data['type'] === 'community' ? ($data['context_id'] ?? null) : null,
             ]);
 
-            // Add participants
-            $participantIds = array_merge([$user->id], $data['participant_ids'] ?? []);
+            // Community chats ignore submitted participant_ids and add only the caller.
+            // Membership is already enforced above.
+            $participantIds = $data['type'] === 'community'
+                ? [$user->id]
+                : array_merge([$user->id], $data['participant_ids'] ?? []);
             $conversation->participants()->attach($participantIds);
 
             return response()->json([
@@ -216,10 +240,14 @@ class ConversationController extends Controller
             return $denied;
         }
 
-        $messages = $conversation->messages()
+        $blockedIds = $user->blockedEitherWayUserIds();
+
+        $messagesQuery = $conversation->messages()
             ->with('user')
-            ->orderBy('created_at', 'desc')
-            ->paginate($perPage, ['*'], 'page', $page);
+            ->orderBy('created_at', 'desc');
+        $this->excludeBlockedSenders($messagesQuery, $blockedIds);
+
+        $messages = $messagesQuery->paginate($perPage, ['*'], 'page', $page);
 
         // Mark messages as read (only user messages, not system)
         $conversation->messages()
@@ -377,6 +405,19 @@ class ConversationController extends Controller
             return $denied;
         }
 
+        $otherParticipants = $conversation->participants()->where('users.id', '!=', $user->id)->get();
+
+        if ($conversation->type === 'direct') {
+            foreach ($otherParticipants as $participant) {
+                if ($user->hasBlockedOrIsBlockedBy($participant)) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'You cannot message this user because of a block.',
+                    ], 403);
+                }
+            }
+        }
+
         $message = $conversation->messages()->create([
             'user_id' => $user->id,
             'content' => $data['content'],
@@ -385,9 +426,13 @@ class ConversationController extends Controller
         // Update conversation's last message
         $conversation->update(['last_message_id' => $message->id]);
 
-        // Notify other participants
-        $otherParticipants = $conversation->participants()->where('users.id', '!=', $user->id)->get();
+        // Notify other participants. Skip anyone in a block relationship so a
+        // blocked user cannot reach the other person through a group chat.
         foreach ($otherParticipants as $participant) {
+            if ($user->hasBlockedOrIsBlockedBy($participant)) {
+                continue;
+            }
+
             $participant->notify(new \App\Notifications\NewMessageNotification($message, $user, $conversation));
         }
 
@@ -419,6 +464,8 @@ class ConversationController extends Controller
             $unreadCount = $this->getUnreadCount($conversation, $currentUser);
         }
 
+        $lastMessage = $this->visibleLastMessage($conversation, $currentUser);
+
         if ($conversation->type === 'direct' && $otherParticipants->count() === 1) {
             // Get the user ID directly to avoid Eloquent caching issues
             $otherUserId = $otherParticipants->first()->id;
@@ -435,7 +482,7 @@ class ConversationController extends Controller
                 'type' => $conversation->type,
                 'name' => $participantInfo['name'],
                 'avatar' => $participantInfo['avatar'],
-                'last_message' => $this->formatLastMessage($conversation->lastMessage),
+                'last_message' => $this->formatLastMessage($lastMessage),
                 'unread_count' => $unreadCount,
                 'participants_count' => $conversation->participants->count(),
                 'participant_online_status' => $participantInfo['online_status'],
@@ -455,7 +502,7 @@ class ConversationController extends Controller
             'type' => $conversation->type,
             'name' => $conversation->name ?: 'Group Chat',
             'avatar' => null,
-            'last_message' => $this->formatLastMessage($conversation->lastMessage),
+            'last_message' => $this->formatLastMessage($lastMessage),
             'unread_count' => $unreadCount,
             'participants_count' => $conversation->participants->count(),
             'participant_online_status' => null,
@@ -574,10 +621,45 @@ class ConversationController extends Controller
      */
     private function getUnreadCount(Conversation $conversation, User $currentUser)
     {
-        return $conversation->messages()
+        $query = $conversation->messages()
             ->where('user_id', '!=', $currentUser->id)
-            ->where('read_at', null)
-            ->count();
+            ->where('read_at', null);
+        $this->excludeBlockedSenders($query, $currentUser->blockedEitherWayUserIds());
+
+        return $query->count();
+    }
+
+    /**
+     * @param  \Illuminate\Database\Eloquent\Builder<\App\Models\Message>|\Illuminate\Database\Eloquent\Relations\HasMany  $query
+     * @param  list<int>  $blockedIds
+     */
+    private function excludeBlockedSenders($query, array $blockedIds): void
+    {
+        if ($blockedIds === []) {
+            return;
+        }
+
+        $query->where(function ($visible) use ($blockedIds) {
+            $visible->whereNull('user_id')
+                ->orWhereNotIn('user_id', $blockedIds);
+        });
+    }
+
+    private function visibleLastMessage(Conversation $conversation, User $currentUser)
+    {
+        $blockedIds = $currentUser->blockedEitherWayUserIds();
+        $lastMessage = $conversation->lastMessage;
+
+        if (! $lastMessage || $blockedIds === [] || ! $lastMessage->user_id || ! in_array((int) $lastMessage->user_id, $blockedIds, true)) {
+            return $lastMessage;
+        }
+
+        $query = $conversation->messages()
+            ->orderByDesc('created_at')
+            ->orderByDesc('id');
+        $this->excludeBlockedSenders($query, $blockedIds);
+
+        return $query->first();
     }
 
     /**
@@ -647,9 +729,11 @@ class ConversationController extends Controller
         }
 
         // Get active typing users (excluding current user)
+        $blockedIds = $user->blockedEitherWayUserIds();
         $typingUsers = TypingIndicator::getActiveTypingUsers($conversationId, 'conversation')
-            ->filter(function ($typingUser) use ($user) {
-                return $typingUser['user_id'] !== $user->id;
+            ->filter(function ($typingUser) use ($user, $blockedIds) {
+                return $typingUser['user_id'] !== $user->id
+                    && ! in_array((int) $typingUser['user_id'], $blockedIds, true);
             })
             ->values();
 

@@ -2,8 +2,8 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 
 class NotificationCenterController extends Controller
@@ -15,12 +15,15 @@ class NotificationCenterController extends Controller
     {
         try {
             $user = $request->user();
+            $blockedIds = $user->blockedEitherWayUserIds();
 
-            // Laravel natively provides the ->notifications() relationship
-            $notifications = $user->notifications()->paginate(20);
+            $notificationsQuery = $user->notifications();
+            $this->excludeBlockedActors($notificationsQuery, $blockedIds);
+            $notifications = $notificationsQuery->paginate(20);
 
-            // Also return the unread count so the frontend can populate the red badge
-            $unreadCount = $user->unreadNotifications()->count();
+            $unreadQuery = $user->unreadNotifications();
+            $this->excludeBlockedActors($unreadQuery, $blockedIds);
+            $unreadCount = $unreadQuery->count();
 
             return response()->json([
                 'success' => true,
@@ -31,16 +34,17 @@ class NotificationCenterController extends Controller
                         'last_page' => $notifications->lastPage(),
                         'per_page' => $notifications->perPage(),
                         'total' => $notifications->total(),
-                        'has_more' => $notifications->hasMorePages()
+                        'has_more' => $notifications->hasMorePages(),
                     ],
-                    'unread_count' => $unreadCount
-                ]
+                    'unread_count' => $unreadCount,
+                ],
             ]);
         } catch (\Exception $e) {
-            Log::error('Notification Center Fetch Error: ' . $e->getMessage());
+            Log::error('Notification Center Fetch Error: '.$e->getMessage());
+
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to fetch notifications.'
+                'message' => 'Failed to fetch notifications.',
             ], 500);
         }
     }
@@ -61,23 +65,27 @@ class NotificationCenterController extends Controller
             if ($notification) {
                 $notification->markAsRead();
 
+                $unreadQuery = $user->unreadNotifications();
+                $this->excludeBlockedActors($unreadQuery, $user->blockedEitherWayUserIds());
+
                 return response()->json([
                     'success' => true,
                     'message' => 'Notification marked as read.',
-                    'unread_count' => $user->unreadNotifications()->count()
+                    'unread_count' => $unreadQuery->count(),
                 ]);
             }
 
             return response()->json([
                 'success' => false,
-                'message' => 'Notification not found.'
+                'message' => 'Notification not found.',
             ], 404);
 
         } catch (\Exception $e) {
-            Log::error('Notification Mark As Read Error: ' . $e->getMessage());
+            Log::error('Notification Mark As Read Error: '.$e->getMessage());
+
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to mark notification as read.'
+                'message' => 'Failed to mark notification as read.',
             ], 500);
         }
     }
@@ -89,19 +97,40 @@ class NotificationCenterController extends Controller
     {
         try {
             $user = $request->user();
-            $user->unreadNotifications->markAsRead();
+            $unreadQuery = $user->unreadNotifications();
+            $this->excludeBlockedActors($unreadQuery, $user->blockedEitherWayUserIds());
+            $unreadQuery->get()->markAsRead();
 
             return response()->json([
                 'success' => true,
                 'message' => 'All notifications marked as read.',
-                'unread_count' => 0
+                'unread_count' => 0,
             ]);
         } catch (\Exception $e) {
-            Log::error('Notification Mark All As Read Error: ' . $e->getMessage());
+            Log::error('Notification Mark All As Read Error: '.$e->getMessage());
+
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to mark notifications as read.'
+                'message' => 'Failed to mark notifications as read.',
             ], 500);
+        }
+    }
+
+    /**
+     * @param  \Illuminate\Database\Eloquent\Relations\MorphMany<\Illuminate\Notifications\DatabaseNotification, \App\Models\User>  $query
+     * @param  list<int>  $blockedIds
+     */
+    private function excludeBlockedActors($query, array $blockedIds): void
+    {
+        if ($blockedIds === []) {
+            return;
+        }
+
+        foreach (['commenter_id', 'sender_id', 'joiner_id', 'inviter_id'] as $key) {
+            $query->where(function ($visible) use ($key, $blockedIds) {
+                $visible->whereNull('data->'.$key)
+                    ->orWhereNotIn('data->'.$key, $blockedIds);
+            });
         }
     }
 }

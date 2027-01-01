@@ -47,6 +47,11 @@ class EventResource extends JsonResource
             'location' => $this->location,
             'address' => $this->address,
             'city' => $this->city,
+            'state' => $this->state,
+            'postal_code' => $this->postal_code,
+            'country' => $this->country,
+            'latitude' => $this->latitude !== null ? (float) $this->latitude : null,
+            'longitude' => $this->longitude !== null ? (float) $this->longitude : null,
             'borough' => $this->borough,
             'community' => $this->community ? [
                 'id' => $this->community->id,

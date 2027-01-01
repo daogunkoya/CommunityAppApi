@@ -52,8 +52,17 @@ class DiscussionController extends Controller
             // Get blocked user IDs
             $blockedUserIds = $user->blockedUsers()->pluck('blocked_user_id')->toArray();
 
+            $blockedEitherWayIds = $user->blockedEitherWayUserIds();
+
             $query = Discussion::with(['user', 'gameType', 'comments', 'likes'])
-                ->withCount(['comments', 'likes'])
+                ->withCount([
+                    'comments' => function ($comments) use ($blockedEitherWayIds) {
+                        if ($blockedEitherWayIds !== []) {
+                            $comments->whereNotIn('user_id', $blockedEitherWayIds);
+                        }
+                    },
+                    'likes',
+                ])
                 ->whereNotIn('user_id', $blockedUserIds); // Exclude blocked users
 
             // Apply search filter
@@ -298,10 +307,11 @@ class DiscussionController extends Controller
     /**
      * Get a specific discussion with comments
      */
-    public function show(Discussion $discussion): JsonResponse
+    public function show(Request $request, Discussion $discussion): JsonResponse
     {
         try {
             $discussion->load(['user', 'gameType', 'comments.user', 'likes']);
+            $visibleComments = $this->visibleComments($discussion->comments, $request->user());
 
             return response()->json([
                 'success' => true,
@@ -321,9 +331,9 @@ class DiscussionController extends Controller
                     ] : null,
                     'stats' => [
                         'likes_count' => $discussion->likes->count(),
-                        'comments_count' => $discussion->comments->count(),
+                        'comments_count' => $visibleComments->count(),
                     ],
-                    'comments' => $discussion->comments->map(function ($comment) {
+                    'comments' => $visibleComments->map(function ($comment) {
                         return [
                             'id' => $comment->id,
                             'body' => $comment->body,
@@ -440,20 +450,33 @@ class DiscussionController extends Controller
                 'body' => 'required|string|max:1000',
             ]);
 
+            $commenter = $request->user();
+            $author = $discussion->author ?? $discussion->user;
+
+            if ($author && $commenter->hasBlockedOrIsBlockedBy($author)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'You cannot comment on this discussion because of a block between you and the author.',
+                ], 403);
+            }
+
             DB::beginTransaction();
 
             $comment = Comment::create([
                 'body' => $validated['body'],
-                'user_id' => $request->user()->id,
+                'user_id' => $commenter->id,
                 'discussion_id' => $discussion->id,
             ]);
 
-            // Notify Discussion Author
-            if ($discussion->author && $discussion->author->id !== $request->user()->id) {
-                $discussion->author->notify(new \App\Notifications\NewCommentNotification(
-                    $request->user(),
+            // Notify Discussion Author. Keep the existing url for web clients and
+            // add structured type + id so other clients can route.
+            if ($author && $author->id !== $commenter->id) {
+                $author->notify(new \App\Notifications\NewCommentNotification(
+                    $commenter,
                     $discussion->title,
-                    "/discussions/{$discussion->id}"
+                    "/discussions/{$discussion->id}",
+                    'discussion',
+                    $discussion->id
                 ));
             }
 
@@ -497,11 +520,13 @@ class DiscussionController extends Controller
     /**
      * Get comments for a discussion
      */
-    public function showComments(Discussion $discussion): JsonResponse
+    public function showComments(Request $request, Discussion $discussion): JsonResponse
     {
         try {
+            $blockedIds = $request->user()?->blockedEitherWayUserIds() ?? [];
             $comments = $discussion->comments()
                 ->with('user')
+                ->when($blockedIds !== [], fn ($query) => $query->whereNotIn('user_id', $blockedIds))
                 ->orderBy('created_at', 'asc')
                 ->get();
 
@@ -703,9 +728,7 @@ class DiscussionController extends Controller
 
             Log::info('Discussion typing start request', [
                 'user_id' => $user->id,
-                'user_name' => $user->full_name,
                 'discussion_id' => $discussion->id,
-                'discussion_title' => $discussion->title,
             ]);
 
             // Start typing indicator using discussion ID as context
@@ -771,9 +794,11 @@ class DiscussionController extends Controller
             ]);
 
             // Get active typing users (excluding current user)
+            $blockedIds = $user->blockedEitherWayUserIds();
             $typingUsers = TypingIndicator::getActiveTypingUsers($discussion->id, 'discussion')
-                ->filter(function ($typingUser) use ($user) {
-                    return $typingUser['user_id'] !== $user->id;
+                ->filter(function ($typingUser) use ($user, $blockedIds) {
+                    return $typingUser['user_id'] !== $user->id
+                        && ! in_array((int) $typingUser['user_id'], $blockedIds, true);
                 })
                 ->values();
 
@@ -795,5 +820,21 @@ class DiscussionController extends Controller
                 'message' => 'Failed to fetch typing users',
             ], 500);
         }
+    }
+
+    /**
+     * @param  \Illuminate\Support\Collection<int, \App\Models\Comment>  $comments
+     * @return \Illuminate\Support\Collection<int, \App\Models\Comment>
+     */
+    private function visibleComments($comments, ?User $viewer)
+    {
+        $blockedIds = $viewer?->blockedEitherWayUserIds() ?? [];
+        if ($blockedIds === []) {
+            return $comments->values();
+        }
+
+        return $comments
+            ->filter(fn ($comment) => ! in_array((int) $comment->user_id, $blockedIds, true))
+            ->values();
     }
 }

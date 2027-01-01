@@ -55,10 +55,13 @@ class ProfileController extends Controller
             $user = $request->user();
             $validated = $request->validated();
 
-            // Handle profile picture upload
-            Log::info('Checking for profile picture upload');
-            Log::info('Request all data:', $request->all());
-            Log::info('Request files:', $request->allFiles());
+            // Handle profile picture upload. Log metadata only: request bodies
+            // can contain phone, location, name, and base64 profile pictures.
+            Log::info('Checking for profile picture upload', [
+                'user_id' => $user->id,
+                'has_file' => $request->hasFile('profile_picture'),
+                'fields' => array_keys($request->except(['profile_picture', 'phone', 'location', 'first_name', 'last_name', 'email', 'bio'])),
+            ]);
             if ($request->hasFile('profile_picture')) {
                 $file = $request->file('profile_picture');
 

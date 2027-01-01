@@ -84,7 +84,7 @@ class CommunityController extends Controller
             'total_users' => $community->users()->count(),
             'total_events' => $community->gameEvents()->count(),
             'upcoming_events' => $community->gameEvents()
-                ->where('starts_at', '>', now())
+                ->where('starts_at', '>', \App\Support\EventWallClock::nowString())
                 ->count(),
         ];
 

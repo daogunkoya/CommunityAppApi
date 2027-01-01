@@ -88,13 +88,13 @@ class DashboardController extends Controller
             $upcomingEvents = $this->countUpcomingEvents();
 
             $upcomingGames = $user->joinedEvents()
-                ->where('game_events.starts_at', '>=', now())
+                ->where('game_events.starts_at', '>=', \App\Support\EventWallClock::nowString())
                 ->whereNull('game_events.cancelled_at')
                 ->count();
 
             // Get events this week
-            $eventsThisWeek = GameEvent::where('starts_at', '>=', now())
-                ->where('starts_at', '<=', now()->endOfWeek())
+            $eventsThisWeek = GameEvent::where('starts_at', '>=', \App\Support\EventWallClock::nowString())
+                ->where('starts_at', '<=', \App\Support\EventWallClock::now()->endOfWeek()->format('Y-m-d H:i:s'))
                 ->whereNull('cancelled_at')
                 ->count();
 
@@ -118,9 +118,9 @@ class DashboardController extends Controller
 
             // Calculate success rate (events that had participants)
             $eventsWithParticipants = GameEvent::whereHas('participants')
-                ->where('starts_at', '<', now())
+                ->where('starts_at', '<', \App\Support\EventWallClock::nowString())
                 ->count();
-            $completedEvents = GameEvent::where('starts_at', '<', now())->count();
+            $completedEvents = GameEvent::where('starts_at', '<', \App\Support\EventWallClock::nowString())->count();
             $successRate = $completedEvents > 0 ? round(($eventsWithParticipants / $completedEvents) * 100) : 0;
 
             // Get community rating (average user rating if available)
@@ -199,7 +199,7 @@ class DashboardController extends Controller
                     ", [$user->latitude, $user->longitude, $user->latitude])
                         ->having('distance', '<=', $user->radius ?? 50);
                 })
-                ->where('starts_at', '>=', now())
+                ->where('starts_at', '>=', \App\Support\EventWallClock::nowString())
                 ->orderBy('created_at', 'desc')
                 ->limit($limit)
                 ->get()
@@ -309,7 +309,7 @@ class DashboardController extends Controller
 
             if (empty($userInterestIds)) {
                 $games = GameEvent::with(['organiser', 'gameType', 'participants'])
-                    ->where('starts_at', '>=', now())
+                    ->where('starts_at', '>=', \App\Support\EventWallClock::nowString())
                     ->whereNull('cancelled_at')
                     ->orderBy('starts_at', 'asc')
                     ->limit($limit)
@@ -317,7 +317,7 @@ class DashboardController extends Controller
             } else {
                 $games = GameEvent::with(['organiser', 'gameType', 'participants'])
                     ->whereIn('game_type_id', $userInterestIds)
-                    ->where('starts_at', '>=', now())
+                    ->where('starts_at', '>=', \App\Support\EventWallClock::nowString())
                     ->whereNull('cancelled_at')
                     ->where('organiser_id', '!=', $user->id)
                     ->whereDoesntHave('participants', function ($query) use ($user) {
@@ -390,7 +390,7 @@ class DashboardController extends Controller
                     return $query->whereIn('game_type_id', $userInterestIds);
                 })
                 ->whereIn('status', ['open', 'filling-fast', 'registration-open'])
-                ->where('starts_at', '>=', now())
+                ->where('starts_at', '>=', \App\Support\EventWallClock::nowString())
                 ->orderBy('starts_at', 'asc')
                 ->limit($limit)
                 ->get();
@@ -441,7 +441,7 @@ class DashboardController extends Controller
 
             $games = $user->joinedEvents()
                 ->with(['organiser', 'gameType', 'participants'])
-                ->where('game_events.starts_at', '>=', now())
+                ->where('game_events.starts_at', '>=', \App\Support\EventWallClock::nowString())
                 ->whereNull('game_events.cancelled_at')
                 ->orderBy('game_events.starts_at', 'asc')
                 ->limit($limit)
@@ -524,7 +524,7 @@ class DashboardController extends Controller
     private function getGeneralActivity(int $limit = 10, int $page = 1)
     {
         $games = GameEvent::with(['organiser', 'gameType'])
-            ->where('starts_at', '>=', now())
+            ->where('starts_at', '>=', \App\Support\EventWallClock::nowString())
             ->whereNull('cancelled_at')
             ->orderBy('created_at', 'desc')
             ->limit($limit)
@@ -600,8 +600,8 @@ class DashboardController extends Controller
 
     private function countUpcomingEvents(): int
     {
-        $upcomingGames = GameEvent::where('starts_at', '>=', now())->whereNull('cancelled_at')->count();
-        $upcomingTournaments = Tournament::where('starts_at', '>=', now())
+        $upcomingGames = GameEvent::where('starts_at', '>=', \App\Support\EventWallClock::nowString())->whereNull('cancelled_at')->count();
+        $upcomingTournaments = Tournament::where('starts_at', '>=', \App\Support\EventWallClock::nowString())
             ->whereNotIn('status', ['cancelled', 'completed', 'rejected', 'draft'])
             ->count();
 
@@ -616,7 +616,7 @@ class DashboardController extends Controller
         $upcomingGames = 0;
         if ($user) {
             $upcomingGames = $user->joinedEvents()
-                ->where('game_events.starts_at', '>=', now())
+                ->where('game_events.starts_at', '>=', \App\Support\EventWallClock::nowString())
                 ->whereNull('game_events.cancelled_at')
                 ->count();
         }
@@ -629,8 +629,8 @@ class DashboardController extends Controller
             'total_events' => GameEvent::count(),
             'upcoming_events' => $this->countUpcomingEvents(),
             'upcoming_games' => $upcomingGames,
-            'events_this_week' => GameEvent::where('starts_at', '>=', now())
-                ->where('starts_at', '<=', now()->endOfWeek())
+            'events_this_week' => GameEvent::where('starts_at', '>=', \App\Support\EventWallClock::nowString())
+                ->where('starts_at', '<=', \App\Support\EventWallClock::now()->endOfWeek()->format('Y-m-d H:i:s'))
                 ->whereNull('cancelled_at')
                 ->count(),
             'success_rate' => $this->calculateSuccessRate(),
@@ -652,7 +652,7 @@ class DashboardController extends Controller
         // Get games
         $games = GameEvent::with(['organiser', 'gameType'])
             ->whereIn('game_type_id', $interests)
-            ->where('starts_at', '>=', now())
+            ->where('starts_at', '>=', \App\Support\EventWallClock::nowString())
             ->whereNull('cancelled_at')
             ->orderBy('created_at', 'desc')
             ->limit($limit)
@@ -689,7 +689,7 @@ class DashboardController extends Controller
 
         return GameEvent::with(['organiser', 'gameType', 'participants'])
             ->whereIn('game_type_id', $interests)
-            ->where('starts_at', '>=', now())
+            ->where('starts_at', '>=', \App\Support\EventWallClock::nowString())
             ->whereNull('cancelled_at')
             ->where('organiser_id', '!=', $user->id)
             ->orderBy('starts_at', 'asc')
@@ -722,7 +722,7 @@ class DashboardController extends Controller
         return Tournament::with(['gameType', 'participants'])
             ->whereIn('game_type_id', $interests)
             ->whereIn('status', ['open', 'filling-fast', 'registration-open'])
-            ->where('starts_at', '>=', now())
+            ->where('starts_at', '>=', \App\Support\EventWallClock::nowString())
             ->orderBy('starts_at', 'asc')
             ->limit($limit)
             ->get()
@@ -747,9 +747,9 @@ class DashboardController extends Controller
     private function calculateSuccessRate(): int
     {
         $eventsWithParticipants = GameEvent::whereHas('participants')
-            ->where('starts_at', '<', now())
+            ->where('starts_at', '<', \App\Support\EventWallClock::nowString())
             ->count();
-        $completedEvents = GameEvent::where('starts_at', '<', now())->count();
+        $completedEvents = GameEvent::where('starts_at', '<', \App\Support\EventWallClock::nowString())->count();
 
         return $completedEvents > 0 ? (int) round(($eventsWithParticipants / $completedEvents) * 100) : 0;
     }

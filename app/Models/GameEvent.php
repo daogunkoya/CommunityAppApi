@@ -150,7 +150,7 @@ class GameEvent extends Model
         }
 
         return static::where('id', '!=', $this->id)
-            ->where('starts_at', '>=', now())
+            ->where('starts_at', '>=', \App\Support\EventWallClock::nowString())
             ->withinRadius($this->latitude, $this->longitude, $radiusKm)
             ->get();
     }

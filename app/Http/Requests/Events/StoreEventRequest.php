@@ -26,6 +26,10 @@ class StoreEventRequest extends FormRequest
         if (! $this->filled('title') && $this->filled('name')) {
             $this->merge(['title' => $this->input('name')]);
         }
+
+        if ($this->filled('starts_at')) {
+            $this->merge(['starts_at' => \App\Support\EventWallClock::toWallClock($this->input('starts_at'))]);
+        }
     }
 
     public function rules(): array
@@ -39,11 +43,11 @@ class StoreEventRequest extends FormRequest
             'state' => ['nullable', 'string', 'max:255'],
             'postal_code' => ['nullable', 'string', 'max:20'],
             'country' => ['nullable', 'string', 'max:255'],
-            'latitude' => ['nullable', 'numeric'],
-            'longitude' => ['nullable', 'numeric'],
+            'latitude' => ['nullable', 'numeric', 'between:-90,90'],
+            'longitude' => ['nullable', 'numeric', 'between:-180,180'],
             'community_name' => ['nullable', 'string', 'max:255'],
             'borough' => ['nullable', 'string', 'max:255'],
-            'starts_at' => ['required', 'date', 'after:now'],
+            'starts_at' => ['required', 'date', new \App\Rules\EventStartsAtInFuture],
             'skill_level' => ['required', 'integer', 'min:1', 'max:3'],
             'max_participants' => ['nullable', 'integer', 'min:1', 'max:50'],
             'waiting_list_enabled' => ['boolean'],

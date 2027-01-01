@@ -540,4 +540,44 @@ class User extends Authenticatable implements MustVerifyEmail
     {
         return $this->belongsToMany(User::class, 'blocked_users', 'user_id', 'blocked_user_id');
     }
+
+    /**
+     * True when this user has blocked $other, or $other has blocked this user.
+     */
+    public function hasBlockedOrIsBlockedBy(User|int $other): bool
+    {
+        $otherId = $other instanceof self ? (int) $other->id : (int) $other;
+
+        if ($otherId === (int) $this->id) {
+            return false;
+        }
+
+        return BlockedUser::query()
+            ->where(function ($query) use ($otherId) {
+                $query->where('user_id', $this->id)
+                    ->where('blocked_user_id', $otherId);
+            })
+            ->orWhere(function ($query) use ($otherId) {
+                $query->where('user_id', $otherId)
+                    ->where('blocked_user_id', $this->id);
+            })
+            ->exists();
+    }
+
+    /**
+     * User ids this user has blocked, plus user ids who have blocked this user.
+     *
+     * @return list<int>
+     */
+    public function blockedEitherWayUserIds(): array
+    {
+        $blockedByMe = BlockedUser::query()
+            ->where('user_id', $this->id)
+            ->pluck('blocked_user_id');
+        $blockedMe = BlockedUser::query()
+            ->where('blocked_user_id', $this->id)
+            ->pluck('user_id');
+
+        return $blockedByMe->merge($blockedMe)->unique()->map(fn ($id) => (int) $id)->values()->all();
+    }
 }

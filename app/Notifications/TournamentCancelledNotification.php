@@ -59,6 +59,7 @@ class TournamentCancelledNotification extends Notification
                 : "{$this->tournament->name} was cancelled.",
             'type' => 'tournament_cancelled',
             'tournament_id' => $this->tournament->id,
+            'url' => '/tournament/'.$this->tournament->id,
             'reason' => $this->reason,
         ];
     }

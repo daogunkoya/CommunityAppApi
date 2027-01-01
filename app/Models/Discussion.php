@@ -9,7 +9,6 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
-use App\Models\GameType;
 
 class Discussion extends Model
 {
@@ -23,12 +22,17 @@ class Discussion extends Model
         'game_type_id',
         'game_event_id',
         'is_featured',
-        'view_count'
+        'view_count',
     ];
 
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function author(): BelongsTo
+    {
+        return $this->user();
     }
 
     public function gameType(): BelongsTo

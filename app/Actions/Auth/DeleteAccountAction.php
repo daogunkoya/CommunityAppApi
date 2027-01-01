@@ -41,6 +41,30 @@ class DeleteAccountAction
                 ->orderBy('users.id')
                 ->get();
 
+            $isPastGame = $game->starts_at && \App\Support\EventWallClock::isPast($game->starts_at);
+
+            if ($isPastGame) {
+                // Keep historical games. Reassign so organiser_id cascade-on-delete
+                // does not remove a game that has already been played.
+                // Prefer confirmed participants (earliest joined first), never
+                // waiting-list players when a confirmed successor exists.
+                $confirmedOthers = $game->participants()
+                    ->where('users.id', '!=', $user->id)
+                    ->wherePivot('is_waiting', false)
+                    ->orderBy('game_event_participants.id')
+                    ->get();
+
+                if ($confirmedOthers->isNotEmpty()) {
+                    $game->update(['organiser_id' => $confirmedOthers->first()->id]);
+                } elseif ($others->isEmpty()) {
+                    $game->delete();
+                } else {
+                    $game->update(['organiser_id' => $others->first()->id]);
+                }
+
+                continue;
+            }
+
             if ($others->isEmpty()) {
                 $game->delete();
 
