@@ -205,6 +205,37 @@ class QaDailyApiFixesFollowUpTest extends TestCase
         ]);
     }
 
+    public function test_unchanged_capacity_can_be_resent_when_confirmed_players_already_exceed_it(): void
+    {
+        $organiser = User::factory()->create();
+        $first = User::factory()->create();
+        $second = User::factory()->create();
+        $type = GameType::factory()->create(['name' => 'QaCapacityUnchanged']);
+        $game = GameEvent::factory()->create([
+            'game_type_id' => $type->id,
+            'organiser_id' => $organiser->id,
+            'starts_at' => now()->addDays(2),
+            'max_participants' => 2,
+            'notes' => 'Old notes',
+        ]);
+        $game->participants()->attach($organiser->id, ['is_waiting' => false]);
+        $game->participants()->attach($first->id, ['is_waiting' => false]);
+        $game->participants()->attach($second->id, ['is_waiting' => false]);
+
+        $this->actingAs($organiser, 'api')
+            ->putJson("/api/events/{$game->id}", [
+                'notes' => 'Notes only',
+                'max_participants' => 2,
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.notes', 'Notes only');
+
+        $game->refresh();
+        $this->assertSame(2, $game->max_participants);
+        $this->assertSame('Notes only', $game->notes);
+        $this->assertSame(3, $game->participants()->wherePivot('is_waiting', false)->count());
+    }
+
     public function test_past_game_successor_prefers_the_earliest_confirmed_participant(): void
     {
         $organiser = User::factory()->create();

@@ -278,7 +278,10 @@ class GameEventController extends Controller
                 $data['notes'] ?? ''
             );
 
-            if (array_key_exists('max_participants', $data) && $data['max_participants'] !== null) {
+            $capacityChanged = array_key_exists('max_participants', $data)
+                && (int) $data['max_participants'] !== (int) $event->max_participants;
+
+            if ($capacityChanged && $data['max_participants'] !== null) {
                 $confirmedCount = $event->participants()->wherePivot('is_waiting', false)->count();
                 if ((int) $data['max_participants'] < $confirmedCount) {
                     return response()->json([
