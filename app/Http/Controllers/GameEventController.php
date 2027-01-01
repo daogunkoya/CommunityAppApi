@@ -164,7 +164,8 @@ class GameEventController extends Controller
                     $query->where(function ($myGames) use ($user) {
                         $myGames->where('organiser_id', $user->id)
                             ->orWhereHas('participants', function ($participants) use ($user) {
-                                $participants->where('users.id', $user->id);
+                                $participants->where('users.id', $user->id)
+                                    ->where('game_event_participants.is_waiting', false);
                             });
                     });
                 }
@@ -276,6 +277,19 @@ class GameEventController extends Controller
                 $data['description'] ?? '',
                 $data['notes'] ?? ''
             );
+
+            if (array_key_exists('max_participants', $data) && $data['max_participants'] !== null) {
+                $confirmedCount = $event->participants()->wherePivot('is_waiting', false)->count();
+                if ((int) $data['max_participants'] < $confirmedCount) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Cannot lower capacity below the number of confirmed players.',
+                        'errors' => [
+                            'max_participants' => ['Cannot lower capacity below the number of confirmed players.'],
+                        ],
+                    ], 422);
+                }
+            }
 
             $event->update($data);
 

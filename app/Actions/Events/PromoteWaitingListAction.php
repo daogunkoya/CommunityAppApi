@@ -27,6 +27,7 @@ class PromoteWaitingListAction
             }
 
             $promotedIds = [];
+            $promotedUsers = [];
 
             while ($this->hasOpenPlace($locked)) {
                 $waiting = $locked->participants()
@@ -46,13 +47,24 @@ class PromoteWaitingListAction
 
                 $locked->participants()->updateExistingPivot($next->id, ['is_waiting' => false]);
                 $promotedIds[] = $next->id;
-
-                try {
-                    $next->notify(new GameWaitingListPromotedNotification($locked->fresh(['gameType'])));
-                } catch (\Throwable $e) {
-                    Log::error('Waiting list promotion notification failed: '.$e->getMessage());
-                }
+                $promotedUsers[] = $next;
             }
+
+            $gameId = $locked->id;
+            DB::afterCommit(function () use ($promotedUsers, $gameId) {
+                $game = GameEvent::query()->with('gameType')->find($gameId);
+                if (! $game) {
+                    return;
+                }
+
+                foreach ($promotedUsers as $promotedUser) {
+                    try {
+                        $promotedUser->notify(new GameWaitingListPromotedNotification($game));
+                    } catch (\Throwable $e) {
+                        Log::error('Waiting list promotion notification failed: '.$e->getMessage());
+                    }
+                }
+            });
 
             return $promotedIds;
         });

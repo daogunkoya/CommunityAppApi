@@ -30,6 +30,8 @@ class ConversationController extends Controller
             ->wherePivot('is_active', true)
             ->pluck('communities.id');
 
+        $blockedIds = $user->blockedEitherWayUserIds();
+
         $conversations = Conversation::whereHas('participants', function ($query) use ($user) {
             $query->where('users.id', $user->id);
         })
@@ -42,9 +44,10 @@ class ConversationController extends Controller
             })
             ->with(['participants', 'lastMessage'])
             ->withCount([
-                'messages as unread_count' => function ($query) use ($user) {
+                'messages as unread_count' => function ($query) use ($user, $blockedIds) {
                     $query->where('user_id', '!=', $user->id)
                         ->whereNull('read_at');
+                    $this->excludeBlockedSenders($query, $blockedIds);
                 },
             ])
             ->orderByDesc('updated_at')
@@ -82,6 +85,7 @@ class ConversationController extends Controller
                 'messages as unread_count' => function ($query) use ($user) {
                     $query->where('user_id', '!=', $user->id)
                         ->whereNull('read_at');
+                    $this->excludeBlockedSenders($query, $user->blockedEitherWayUserIds());
                 },
             ])
             ->findOrFail($conversationId);
@@ -146,7 +150,7 @@ class ConversationController extends Controller
                 }
             }
 
-            if ($data['type'] === 'direct' && isset($data['participant_ids'])) {
+            if (in_array($data['type'], ['direct', 'group'], true) && isset($data['participant_ids'])) {
                 foreach ($data['participant_ids'] as $participantId) {
                     if ($user->hasBlockedOrIsBlockedBy((int) $participantId)) {
                         return response()->json([
@@ -220,10 +224,14 @@ class ConversationController extends Controller
             return $denied;
         }
 
-        $messages = $conversation->messages()
+        $blockedIds = $user->blockedEitherWayUserIds();
+
+        $messagesQuery = $conversation->messages()
             ->with('user')
-            ->orderBy('created_at', 'desc')
-            ->paginate($perPage, ['*'], 'page', $page);
+            ->orderBy('created_at', 'desc');
+        $this->excludeBlockedSenders($messagesQuery, $blockedIds);
+
+        $messages = $messagesQuery->paginate($perPage, ['*'], 'page', $page);
 
         // Mark messages as read (only user messages, not system)
         $conversation->messages()
@@ -440,6 +448,8 @@ class ConversationController extends Controller
             $unreadCount = $this->getUnreadCount($conversation, $currentUser);
         }
 
+        $lastMessage = $this->visibleLastMessage($conversation, $currentUser);
+
         if ($conversation->type === 'direct' && $otherParticipants->count() === 1) {
             // Get the user ID directly to avoid Eloquent caching issues
             $otherUserId = $otherParticipants->first()->id;
@@ -456,7 +466,7 @@ class ConversationController extends Controller
                 'type' => $conversation->type,
                 'name' => $participantInfo['name'],
                 'avatar' => $participantInfo['avatar'],
-                'last_message' => $this->formatLastMessage($conversation->lastMessage),
+                'last_message' => $this->formatLastMessage($lastMessage),
                 'unread_count' => $unreadCount,
                 'participants_count' => $conversation->participants->count(),
                 'participant_online_status' => $participantInfo['online_status'],
@@ -476,7 +486,7 @@ class ConversationController extends Controller
             'type' => $conversation->type,
             'name' => $conversation->name ?: 'Group Chat',
             'avatar' => null,
-            'last_message' => $this->formatLastMessage($conversation->lastMessage),
+            'last_message' => $this->formatLastMessage($lastMessage),
             'unread_count' => $unreadCount,
             'participants_count' => $conversation->participants->count(),
             'participant_online_status' => null,
@@ -595,10 +605,45 @@ class ConversationController extends Controller
      */
     private function getUnreadCount(Conversation $conversation, User $currentUser)
     {
-        return $conversation->messages()
+        $query = $conversation->messages()
             ->where('user_id', '!=', $currentUser->id)
-            ->where('read_at', null)
-            ->count();
+            ->where('read_at', null);
+        $this->excludeBlockedSenders($query, $currentUser->blockedEitherWayUserIds());
+
+        return $query->count();
+    }
+
+    /**
+     * @param  \Illuminate\Database\Eloquent\Builder<\App\Models\Message>|\Illuminate\Database\Eloquent\Relations\HasMany  $query
+     * @param  list<int>  $blockedIds
+     */
+    private function excludeBlockedSenders($query, array $blockedIds): void
+    {
+        if ($blockedIds === []) {
+            return;
+        }
+
+        $query->where(function ($visible) use ($blockedIds) {
+            $visible->whereNull('user_id')
+                ->orWhereNotIn('user_id', $blockedIds);
+        });
+    }
+
+    private function visibleLastMessage(Conversation $conversation, User $currentUser)
+    {
+        $blockedIds = $currentUser->blockedEitherWayUserIds();
+        $lastMessage = $conversation->lastMessage;
+
+        if (! $lastMessage || $blockedIds === [] || ! $lastMessage->user_id || ! in_array((int) $lastMessage->user_id, $blockedIds, true)) {
+            return $lastMessage;
+        }
+
+        $query = $conversation->messages()
+            ->orderByDesc('created_at')
+            ->orderByDesc('id');
+        $this->excludeBlockedSenders($query, $blockedIds);
+
+        return $query->first();
     }
 
     /**

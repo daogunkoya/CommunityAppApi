@@ -563,4 +563,21 @@ class User extends Authenticatable implements MustVerifyEmail
             })
             ->exists();
     }
+
+    /**
+     * User ids this user has blocked, plus user ids who have blocked this user.
+     *
+     * @return list<int>
+     */
+    public function blockedEitherWayUserIds(): array
+    {
+        $blockedByMe = BlockedUser::query()
+            ->where('user_id', $this->id)
+            ->pluck('blocked_user_id');
+        $blockedMe = BlockedUser::query()
+            ->where('blocked_user_id', $this->id)
+            ->pluck('user_id');
+
+        return $blockedByMe->merge($blockedMe)->unique()->map(fn ($id) => (int) $id)->values()->all();
+    }
 }

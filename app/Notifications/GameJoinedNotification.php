@@ -51,6 +51,8 @@ class GameJoinedNotification extends Notification
             'data' => [
                 'type' => 'game_joined',
                 'game_id' => $this->gameEvent->id,
+                'target_type' => 'game',
+                'target_id' => $this->gameEvent->id,
                 'url' => "/games/{$this->gameEvent->id}",
             ],
             'sound' => 'default',
@@ -68,6 +70,8 @@ class GameJoinedNotification extends Notification
             'body' => "{$this->joiner->first_name} joined {$this->gameName()}.",
             'type' => 'game_joined',
             'game_id' => $this->gameEvent->id,
+            'target_type' => 'game',
+            'target_id' => $this->gameEvent->id,
             'joiner_id' => $this->joiner->id,
             'url' => "/games/{$this->gameEvent->id}",
         ];

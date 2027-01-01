@@ -69,6 +69,19 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Event Wall-Clock Timezone
+    |--------------------------------------------------------------------------
+    |
+    | Game starts_at values are stored as local wall-clock times for this zone.
+    | Validation such as starts_at after:now must use this zone so BST games
+    | cannot be created up to an hour in the past.
+    |
+    */
+
+    'event_wall_clock_timezone' => env('EVENT_WALL_CLOCK_TIMEZONE', 'Europe/London'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Application Locale Configuration
     |--------------------------------------------------------------------------
     |

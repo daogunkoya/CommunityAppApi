@@ -49,6 +49,8 @@ class GameWaitingListPromotedNotification extends Notification
             'data' => [
                 'type' => 'game_waiting_list_promoted',
                 'game_id' => $this->gameEvent->id,
+                'target_type' => 'game',
+                'target_id' => $this->gameEvent->id,
                 'url' => "/games/{$this->gameEvent->id}",
             ],
             'sound' => 'default',
@@ -66,6 +68,8 @@ class GameWaitingListPromotedNotification extends Notification
             'body' => "A place opened in {$this->gameName()} and you have been moved from the waiting list.",
             'type' => 'game_waiting_list_promoted',
             'game_id' => $this->gameEvent->id,
+            'target_type' => 'game',
+            'target_id' => $this->gameEvent->id,
             'url' => "/games/{$this->gameEvent->id}",
         ];
     }

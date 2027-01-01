@@ -750,6 +750,14 @@ class TournamentController extends Controller
     {
         try {
             $user = $request->user();
+            $organiser = User::find($tournament->organiser_id);
+
+            if ($organiser && $user->hasBlockedOrIsBlockedBy($organiser)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'You cannot register for this tournament because of a block between you and the organiser.',
+                ], 403);
+            }
 
             // Check if user is already registered
             if ($tournament->participants()->where('user_id', $user->id)->exists()) {
