@@ -298,10 +298,11 @@ class DiscussionController extends Controller
     /**
      * Get a specific discussion with comments
      */
-    public function show(Discussion $discussion): JsonResponse
+    public function show(Request $request, Discussion $discussion): JsonResponse
     {
         try {
             $discussion->load(['user', 'gameType', 'comments.user', 'likes']);
+            $visibleComments = $this->visibleComments($discussion->comments, $request->user());
 
             return response()->json([
                 'success' => true,
@@ -321,9 +322,9 @@ class DiscussionController extends Controller
                     ] : null,
                     'stats' => [
                         'likes_count' => $discussion->likes->count(),
-                        'comments_count' => $discussion->comments->count(),
+                        'comments_count' => $visibleComments->count(),
                     ],
-                    'comments' => $discussion->comments->map(function ($comment) {
+                    'comments' => $visibleComments->map(function ($comment) {
                         return [
                             'id' => $comment->id,
                             'body' => $comment->body,
@@ -510,11 +511,13 @@ class DiscussionController extends Controller
     /**
      * Get comments for a discussion
      */
-    public function showComments(Discussion $discussion): JsonResponse
+    public function showComments(Request $request, Discussion $discussion): JsonResponse
     {
         try {
+            $blockedIds = $request->user()?->blockedEitherWayUserIds() ?? [];
             $comments = $discussion->comments()
                 ->with('user')
+                ->when($blockedIds !== [], fn ($query) => $query->whereNotIn('user_id', $blockedIds))
                 ->orderBy('created_at', 'asc')
                 ->get();
 
@@ -782,9 +785,11 @@ class DiscussionController extends Controller
             ]);
 
             // Get active typing users (excluding current user)
+            $blockedIds = $user->blockedEitherWayUserIds();
             $typingUsers = TypingIndicator::getActiveTypingUsers($discussion->id, 'discussion')
-                ->filter(function ($typingUser) use ($user) {
-                    return $typingUser['user_id'] !== $user->id;
+                ->filter(function ($typingUser) use ($user, $blockedIds) {
+                    return $typingUser['user_id'] !== $user->id
+                        && ! in_array((int) $typingUser['user_id'], $blockedIds, true);
                 })
                 ->values();
 
@@ -806,5 +811,21 @@ class DiscussionController extends Controller
                 'message' => 'Failed to fetch typing users',
             ], 500);
         }
+    }
+
+    /**
+     * @param  \Illuminate\Support\Collection<int, \App\Models\Comment>  $comments
+     * @return \Illuminate\Support\Collection<int, \App\Models\Comment>
+     */
+    private function visibleComments($comments, ?User $viewer)
+    {
+        $blockedIds = $viewer?->blockedEitherWayUserIds() ?? [];
+        if ($blockedIds === []) {
+            return $comments->values();
+        }
+
+        return $comments
+            ->filter(fn ($comment) => ! in_array((int) $comment->user_id, $blockedIds, true))
+            ->values();
     }
 }

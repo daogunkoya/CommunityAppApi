@@ -41,7 +41,7 @@ class DeleteAccountAction
                 ->orderBy('users.id')
                 ->get();
 
-            $isPastGame = $game->starts_at && $game->starts_at->isPast();
+            $isPastGame = $game->starts_at && \App\Support\EventWallClock::isPast($game->starts_at);
 
             if ($isPastGame) {
                 // Keep historical games. Reassign so organiser_id cascade-on-delete

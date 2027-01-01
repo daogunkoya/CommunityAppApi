@@ -33,7 +33,7 @@ class SportController extends Controller
     public function stats()
     {
         $sportStats = GameType::withCount(['events' => function ($query) {
-                $query->where('starts_at', '>', now()->startOfMinute());
+                $query->where('starts_at', '>', \App\Support\EventWallClock::now()->startOfMinute()->format('Y-m-d H:i:s'));
             }])
             ->get()
             ->filter(function ($sport) {
@@ -87,7 +87,7 @@ class SportController extends Controller
             // Count events for each sport in user's interests
             $sportStats = GameType::whereIn('id', $gameTypeIds)
                 ->withCount(['events' => function ($query) {
-                    $query->where('starts_at', '>', now()->startOfMinute());
+                    $query->where('starts_at', '>', \App\Support\EventWallClock::now()->startOfMinute()->format('Y-m-d H:i:s'));
                 }])
                 ->get()
                 ->filter(function ($sport) {

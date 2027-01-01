@@ -66,7 +66,7 @@ class GameEventController extends Controller
             $blockedUserIds = $user ? $user->blockedUsers()->pluck('blocked_user_id')->toArray() : [];
 
             $query = GameEvent::with(['gameType', 'organiser', 'participants', 'community'])
-                ->where('starts_at', '>', now()->startOfMinute())
+                ->where('starts_at', '>', \App\Support\EventWallClock::now()->startOfMinute()->format('Y-m-d H:i:s'))
                 ->whereNull('cancelled_at')
                 ->whereHas('gameType', function ($q) {
                     $q->whereNotNull('name')->where('name', '!=', '');
@@ -327,7 +327,7 @@ class GameEventController extends Controller
                 ], 403);
             }
 
-            $isFutureGame = $event->starts_at && $event->starts_at->isFuture();
+            $isFutureGame = $event->starts_at && \App\Support\EventWallClock::isFuture($event->starts_at);
             $participants = $event->participants()
                 ->where('users.id', '!=', $event->organiser_id)
                 ->get();
@@ -435,7 +435,7 @@ class GameEventController extends Controller
             })->sortByDesc('count')->values();
 
             // Get upcoming events count
-            $upcomingEvents = GameEvent::where('starts_at', '>=', now())->whereNull('cancelled_at')->count();
+            $upcomingEvents = GameEvent::where('starts_at', '>=', \App\Support\EventWallClock::nowString())->whereNull('cancelled_at')->count();
             $totalEvents = GameEvent::count();
             $totalParticipants = DB::table('game_event_participants')->count();
 
@@ -515,8 +515,10 @@ class GameEventController extends Controller
     public function getComments(Request $request, GameEvent $event): JsonResponse
     {
         try {
+            $blockedIds = $request->user()?->blockedEitherWayUserIds() ?? [];
             $comments = $event->comments()
                 ->with('author:id,full_name,profile_picture')
+                ->when($blockedIds !== [], fn ($query) => $query->whereNotIn('user_id', $blockedIds))
                 ->orderBy('created_at', 'desc')
                 ->get()
                 ->map(function ($comment) {

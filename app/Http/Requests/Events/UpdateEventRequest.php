@@ -36,7 +36,7 @@ class UpdateEventRequest extends FormRequest
             'country' => ['sometimes', 'nullable', 'string', 'max:255'],
             'latitude' => ['sometimes', 'nullable', 'numeric', 'between:-90,90'],
             'longitude' => ['sometimes', 'nullable', 'numeric', 'between:-180,180'],
-            'starts_at' => ['sometimes', 'date', 'after:'.\App\Support\EventWallClock::now()->toDateTimeString()],
+            'starts_at' => ['sometimes', 'date', new \App\Rules\EventStartsAtInFuture],
             'skill_level' => ['sometimes', 'integer', 'min:1', 'max:3'],
             'max_participants' => ['nullable', 'integer', 'min:1', 'max:50'],
             'waiting_list_enabled' => ['sometimes', 'boolean'],

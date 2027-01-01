@@ -179,12 +179,15 @@ class ConversationController extends Controller
 
             $conversation = Conversation::create([
                 'type' => $data['type'],
-                'name' => $data['type'] === 'direct' ? null : ($data['name'] ?? 'Group Chat'),
+                'name' => $data['type'] === 'direct' ? null : ($data['name'] ?? ($data['type'] === 'community' ? 'Community Chat' : 'Group Chat')),
                 'context_id' => $data['type'] === 'community' ? ($data['context_id'] ?? null) : null,
             ]);
 
-            // Add participants
-            $participantIds = array_merge([$user->id], $data['participant_ids'] ?? []);
+            // Community chats ignore submitted participant_ids and add only the caller.
+            // Membership is already enforced above.
+            $participantIds = $data['type'] === 'community'
+                ? [$user->id]
+                : array_merge([$user->id], $data['participant_ids'] ?? []);
             $conversation->participants()->attach($participantIds);
 
             return response()->json([
@@ -713,9 +716,11 @@ class ConversationController extends Controller
         }
 
         // Get active typing users (excluding current user)
+        $blockedIds = $user->blockedEitherWayUserIds();
         $typingUsers = TypingIndicator::getActiveTypingUsers($conversationId, 'conversation')
-            ->filter(function ($typingUser) use ($user) {
-                return $typingUser['user_id'] !== $user->id;
+            ->filter(function ($typingUser) use ($user, $blockedIds) {
+                return $typingUser['user_id'] !== $user->id
+                    && ! in_array((int) $typingUser['user_id'], $blockedIds, true);
             })
             ->values();
 

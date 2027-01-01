@@ -43,7 +43,7 @@ class StoreEventRequest extends FormRequest
             'longitude' => ['nullable', 'numeric', 'between:-180,180'],
             'community_name' => ['nullable', 'string', 'max:255'],
             'borough' => ['nullable', 'string', 'max:255'],
-            'starts_at' => ['required', 'date', 'after:'.\App\Support\EventWallClock::now()->toDateTimeString()],
+            'starts_at' => ['required', 'date', new \App\Rules\EventStartsAtInFuture],
             'skill_level' => ['required', 'integer', 'min:1', 'max:3'],
             'max_participants' => ['nullable', 'integer', 'min:1', 'max:50'],
             'waiting_list_enabled' => ['boolean'],

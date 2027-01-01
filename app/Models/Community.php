@@ -155,7 +155,7 @@ class Community extends Model
             'total_users' => $this->activeUsers()->count(),
             'primary_users' => $this->primaryUsers()->count(),
             'game_events' => $this->gameEvents()->count(),
-            'recent_events' => $this->gameEvents()->where('starts_at', '>=', now())->count(),
+            'recent_events' => $this->gameEvents()->where('starts_at', '>=', \App\Support\EventWallClock::nowString())->count(),
         ];
     }
 }
