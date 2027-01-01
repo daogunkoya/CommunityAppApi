@@ -47,11 +47,51 @@ class GameCancelledNotification extends Notification
      */
     public function toArray(object $notifiable): array
     {
+        $gameName = $this->gameName();
+
         return [
             'type' => 'game_cancelled',
             'game_event_id' => $this->event->id,
-            'title' => $this->event->title,
+            'game_id' => $this->event->id,
+            'title' => $this->event->title ?: $gameName,
             'reason' => $this->reason,
+            'body' => $this->bodyText($gameName),
+            'url' => '/game/'.$this->event->id,
         ];
+    }
+
+    private function gameName(): string
+    {
+        if ($this->event->title) {
+            return $this->event->title;
+        }
+
+        $sport = $this->event->gameType?->name;
+
+        return $sport ? $sport.' Game' : 'Game';
+    }
+
+    private function bodyText(string $gameName): string
+    {
+        $body = $gameName.' was cancelled';
+
+        if ($this->organiserDeletedAccount()) {
+            return $body.' because the organiser deleted their account.';
+        }
+
+        if ($this->reason) {
+            return $body.'. '.$this->reason;
+        }
+
+        return $body.'.';
+    }
+
+    private function organiserDeletedAccount(): bool
+    {
+        $haystack = strtolower(trim(($this->reason ?? '').' '.($this->event->cancellation_reason ?? '')));
+
+        return str_contains($haystack, 'organiser')
+            && str_contains($haystack, 'account')
+            && (str_contains($haystack, 'deleted') || str_contains($haystack, 'closed'));
     }
 }

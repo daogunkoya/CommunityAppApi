@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Actions\Events;
 
-use App\Models\Community;
 use App\Models\Conversation;
 use App\Models\GameEvent;
 use App\Models\User;
@@ -86,11 +85,6 @@ class JoinGameEventAction
     protected function addToCommunityChat(GameEvent $event, User $user): void
     {
         if ($event->community_id) {
-            $community = Community::find($event->community_id);
-            if ($community) {
-                CommunityMembership::ensureMember($user, $community);
-            }
-
             if (! CommunityMembership::isMember($user, (int) $event->community_id)) {
                 return;
             }

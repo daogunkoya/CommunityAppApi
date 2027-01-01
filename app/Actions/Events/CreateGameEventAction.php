@@ -42,7 +42,6 @@ class CreateGameEventAction
                 );
 
                 $communityId = $community->id;
-                CommunityMembership::ensureMember($user, $community);
             }
 
             $eventData = array_merge($data, [
@@ -58,8 +57,10 @@ class CreateGameEventAction
             // Auto-join the organiser
             $event->participants()->attach($user->id, ['is_waiting' => false]);
 
-            // Look up the community chat by community id only.
-            if ($communityId && CommunityMembership::isMember($user, (int) $communityId)) {
+            // Create or reuse the community chat by community id. Creating a game
+            // must not auto-join the organiser as a community member. Only existing
+            // members are added as chat participants; access stays members-only.
+            if ($communityId) {
                 $chatName = ($communityName ?? 'Community').' - Community Chat';
                 $conversation = Conversation::query()
                     ->where('type', 'community')
@@ -75,7 +76,8 @@ class CreateGameEventAction
                     ]);
                 }
 
-                if (! $conversation->participants()->where('users.id', $user->id)->exists()) {
+                if (CommunityMembership::isMember($user, (int) $communityId)
+                    && ! $conversation->participants()->where('users.id', $user->id)->exists()) {
                     $conversation->participants()->attach($user->id);
                 }
             }

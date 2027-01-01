@@ -59,18 +59,18 @@ class CreateGameEventActionTest extends TestCase
         // Assert Participant (Organiser joined)
         $this->assertTrue($event->participants()->where('user_id', $user->id)->exists());
 
-        // Assert Community Conversation Created
+        // Creating a game still creates the community chat, without auto-joining
+        // the organiser as a community member or chat participant.
+        $this->assertFalse($user->communities()->where('communities.id', $event->community_id)->exists());
         $this->assertDatabaseHas('conversations', [
             'type' => 'community',
             'context_id' => $event->community_id,
         ]);
-
-        // Assert User in Conversation
         $conversation = Conversation::where('type', 'community')
             ->where('context_id', $event->community_id)
             ->first();
-
-        $this->assertTrue($conversation->participants()->where('users.id', $user->id)->exists());
+        $this->assertNotNull($conversation);
+        $this->assertFalse($conversation->participants()->where('users.id', $user->id)->exists());
     }
 
     public function test_it_reuses_existing_community(): void
