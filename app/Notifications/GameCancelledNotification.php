@@ -38,8 +38,9 @@ class GameCancelledNotification extends Notification
 
         return (new MailMessage)
             ->subject($title.' has been cancelled')
-            ->line($title.' was cancelled because the organiser closed their account.')
-            ->line($this->reason ?: 'The game is no longer going ahead.');
+            ->line($this->reason
+                ? $title.' was cancelled. '.$this->reason
+                : $title.' was cancelled. The game is no longer going ahead.');
     }
 
     /**

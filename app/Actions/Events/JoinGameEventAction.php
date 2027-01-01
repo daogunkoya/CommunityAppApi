@@ -8,17 +8,20 @@ use App\Models\Community;
 use App\Models\Conversation;
 use App\Models\GameEvent;
 use App\Models\User;
+use App\Notifications\GameJoinedNotification;
 use App\Support\CommunityMembership;
 use Illuminate\Support\Facades\DB;
 
 class JoinGameEventAction
 {
     /**
-     * @return array{success: bool, message: string, data?: array}
+     * @return array{success: bool, message: string, status?: int, data?: array}
      */
     public function execute(GameEvent $event, User $user): array
     {
         return DB::transaction(function () use ($event, $user) {
+            $event = GameEvent::query()->whereKey($event->id)->lockForUpdate()->first() ?? $event;
+
             if ($event->cancelled_at) {
                 return [
                     'success' => false,
@@ -26,12 +29,23 @@ class JoinGameEventAction
                 ];
             }
 
+            $organiser = User::find($event->organiser_id);
+            if ($organiser && $user->hasBlockedOrIsBlockedBy($organiser)) {
+                return [
+                    'success' => false,
+                    'status' => 403,
+                    'message' => 'You cannot join this game because of a block between you and the organiser.',
+                ];
+            }
+
             // Check if user is already participating
             $participant = $event->participants()->where('user_id', $user->id)->first();
 
             if (! $participant) {
+                $confirmedCount = $event->participants()->wherePivot('is_waiting', false)->count();
+
                 // Check if event is full
-                if ($event->max_participants && $event->participants()->count() >= $event->max_participants) {
+                if ($event->max_participants && $confirmedCount >= $event->max_participants) {
                     if (! $event->waiting_list_enabled) {
                         return [
                             'success' => false,
@@ -68,9 +82,8 @@ class JoinGameEventAction
             $conversation = $this->getOrCreateDirectChat($event, $user);
 
             // Notify Organiser that someone joined their game
-            $organiser = User::find($event->organiser_id);
             if ($organiser && $organiser->id !== $user->id) {
-                $organiser->notify(new \App\Notifications\GameInviteNotification($event, $user));
+                $organiser->notify(new GameJoinedNotification($event->loadMissing('gameType'), $user));
             }
 
             return [

@@ -60,6 +60,7 @@ class TournamentUpdatedNotification extends Notification
             'body' => $this->tournament->name.' changed: '.implode(', ', $this->changes),
             'type' => 'tournament_updated',
             'tournament_id' => $this->tournament->id,
+            'url' => '/tournament/'.$this->tournament->id,
             'changes' => $this->changes,
         ];
     }

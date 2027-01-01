@@ -146,6 +146,17 @@ class ConversationController extends Controller
                 }
             }
 
+            if ($data['type'] === 'direct' && isset($data['participant_ids'])) {
+                foreach ($data['participant_ids'] as $participantId) {
+                    if ($user->hasBlockedOrIsBlockedBy((int) $participantId)) {
+                        return response()->json([
+                            'success' => false,
+                            'message' => 'You cannot start a conversation with this user because of a block.',
+                        ], 403);
+                    }
+                }
+            }
+
             // For direct conversations, check if one already exists
             if ($data['type'] === 'direct' && isset($data['participant_ids']) && count($data['participant_ids']) === 1) {
                 $existingConversation = Conversation::whereHas('participants', function ($query) use ($user) {
@@ -370,6 +381,19 @@ class ConversationController extends Controller
             return $denied;
         }
 
+        $otherParticipants = $conversation->participants()->where('users.id', '!=', $user->id)->get();
+
+        if ($conversation->type === 'direct') {
+            foreach ($otherParticipants as $participant) {
+                if ($user->hasBlockedOrIsBlockedBy($participant)) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'You cannot message this user because of a block.',
+                    ], 403);
+                }
+            }
+        }
+
         $message = $conversation->messages()->create([
             'user_id' => $user->id,
             'content' => $data['content'],
@@ -378,9 +402,13 @@ class ConversationController extends Controller
         // Update conversation's last message
         $conversation->update(['last_message_id' => $message->id]);
 
-        // Notify other participants
-        $otherParticipants = $conversation->participants()->where('users.id', '!=', $user->id)->get();
+        // Notify other participants. Skip anyone in a block relationship so a
+        // blocked user cannot reach the other person through a group chat.
         foreach ($otherParticipants as $participant) {
+            if ($user->hasBlockedOrIsBlockedBy($participant)) {
+                continue;
+            }
+
             $participant->notify(new \App\Notifications\NewMessageNotification($message, $user, $conversation));
         }
 

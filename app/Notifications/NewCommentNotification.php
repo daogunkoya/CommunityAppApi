@@ -2,27 +2,38 @@
 
 namespace App\Notifications;
 
+use App\Traits\NotificationDispatcher;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
-use App\Traits\NotificationDispatcher;
 
 class NewCommentNotification extends Notification
 {
-    use Queueable, NotificationDispatcher;
+    use NotificationDispatcher, Queueable;
 
     protected $commenter;
+
     protected $contextName;
+
     protected $contextUrl;
+
+    protected $contextType;
+
+    protected $contextId;
 
     /**
      * Create a new notification instance.
+     *
+     * $contextUrl is kept for existing web clients. Structured type + id let
+     * mobile clients route without depending on that path.
      */
-    public function __construct($commenter, $contextName, $contextUrl)
+    public function __construct($commenter, $contextName, $contextUrl, $contextType = null, $contextId = null)
     {
         $this->commenter = $commenter;
         $this->contextName = $contextName;
         $this->contextUrl = $contextUrl;
+        $this->contextType = $contextType;
+        $this->contextId = $contextId;
     }
 
     /**
@@ -54,12 +65,9 @@ class NewCommentNotification extends Notification
     public function toExpoPush(object $notifiable): array
     {
         return [
-            'title' => "New Reply",
+            'title' => 'New Reply',
             'body' => "{$this->commenter->first_name} commented on '{$this->contextName}'",
-            'data' => [
-                'type' => 'new_comment',
-                'url' => $this->contextUrl,
-            ],
+            'data' => $this->payloadData(),
             'sound' => 'default',
             'badge' => 1,
         ];
@@ -70,12 +78,35 @@ class NewCommentNotification extends Notification
      */
     public function toArray(object $notifiable): array
     {
-        return [
-            'title' => "New Reply",
+        return array_merge([
+            'title' => 'New Reply',
             'body' => "{$this->commenter->first_name} commented on '{$this->contextName}'",
+            'commenter_id' => $this->commenter->id,
+        ], $this->payloadData());
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function payloadData(): array
+    {
+        $data = [
             'type' => 'new_comment',
             'url' => $this->contextUrl,
-            'commenter_id' => $this->commenter->id,
         ];
+
+        if ($this->contextType === 'game' && $this->contextId) {
+            $data['game_id'] = $this->contextId;
+            $data['target_type'] = 'game';
+            $data['target_id'] = $this->contextId;
+        }
+
+        if ($this->contextType === 'discussion' && $this->contextId) {
+            $data['discussion_id'] = $this->contextId;
+            $data['target_type'] = 'discussion';
+            $data['target_id'] = $this->contextId;
+        }
+
+        return $data;
     }
 }

@@ -440,20 +440,33 @@ class DiscussionController extends Controller
                 'body' => 'required|string|max:1000',
             ]);
 
+            $commenter = $request->user();
+            $author = $discussion->author ?? $discussion->user;
+
+            if ($author && $commenter->hasBlockedOrIsBlockedBy($author)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'You cannot comment on this discussion because of a block between you and the author.',
+                ], 403);
+            }
+
             DB::beginTransaction();
 
             $comment = Comment::create([
                 'body' => $validated['body'],
-                'user_id' => $request->user()->id,
+                'user_id' => $commenter->id,
                 'discussion_id' => $discussion->id,
             ]);
 
-            // Notify Discussion Author
-            if ($discussion->author && $discussion->author->id !== $request->user()->id) {
-                $discussion->author->notify(new \App\Notifications\NewCommentNotification(
-                    $request->user(),
+            // Notify Discussion Author. Keep the existing url for web clients and
+            // add structured type + id so other clients can route.
+            if ($author && $author->id !== $commenter->id) {
+                $author->notify(new \App\Notifications\NewCommentNotification(
+                    $commenter,
                     $discussion->title,
-                    "/discussions/{$discussion->id}"
+                    "/discussions/{$discussion->id}",
+                    'discussion',
+                    $discussion->id
                 ));
             }
 
@@ -703,9 +716,7 @@ class DiscussionController extends Controller
 
             Log::info('Discussion typing start request', [
                 'user_id' => $user->id,
-                'user_name' => $user->full_name,
                 'discussion_id' => $discussion->id,
-                'discussion_title' => $discussion->title,
             ]);
 
             // Start typing indicator using discussion ID as context

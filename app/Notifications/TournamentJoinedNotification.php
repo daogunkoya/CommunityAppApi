@@ -68,6 +68,7 @@ class TournamentJoinedNotification extends Notification
             'body' => "You have successfully registered for {$this->tournament->name}",
             'type' => 'tournament_joined',
             'tournament_id' => $this->tournament->id,
+            'url' => '/tournament/'.$this->tournament->id,
         ];
     }
 }

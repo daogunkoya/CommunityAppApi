@@ -41,6 +41,20 @@ class DeleteAccountAction
                 ->orderBy('users.id')
                 ->get();
 
+            $isPastGame = $game->starts_at && $game->starts_at->isPast();
+
+            if ($isPastGame) {
+                // Keep historical games. Reassign so organiser_id cascade-on-delete
+                // does not remove a game that has already been played.
+                if ($others->isEmpty()) {
+                    $game->delete();
+                } else {
+                    $game->update(['organiser_id' => $others->first()->id]);
+                }
+
+                continue;
+            }
+
             if ($others->isEmpty()) {
                 $game->delete();
 
