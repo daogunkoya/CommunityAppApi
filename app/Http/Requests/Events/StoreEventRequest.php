@@ -26,6 +26,10 @@ class StoreEventRequest extends FormRequest
         if (! $this->filled('title') && $this->filled('name')) {
             $this->merge(['title' => $this->input('name')]);
         }
+
+        if ($this->filled('starts_at')) {
+            $this->merge(['starts_at' => \App\Support\EventWallClock::toWallClock($this->input('starts_at'))]);
+        }
     }
 
     public function rules(): array

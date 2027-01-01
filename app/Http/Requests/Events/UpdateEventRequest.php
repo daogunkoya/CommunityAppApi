@@ -23,6 +23,13 @@ class UpdateEventRequest extends FormRequest
      *
      * @return array<string, \Illuminate\Contracts\Validation\ValidationRule|array<mixed>|string>
      */
+    protected function prepareForValidation(): void
+    {
+        if ($this->filled('starts_at')) {
+            $this->merge(['starts_at' => \App\Support\EventWallClock::toWallClock($this->input('starts_at'))]);
+        }
+    }
+
     public function rules(): array
     {
         return [

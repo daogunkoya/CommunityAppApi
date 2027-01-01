@@ -135,8 +135,8 @@ class Tournament extends Model
     {
         return in_array($this->status, ['approved', 'open', 'filling-fast', 'almost-full', 'upcoming'], true)
             && $this->registration_enabled
-            && $this->registration_deadline?->isFuture()
-            && $this->starts_at?->isFuture();
+            && \App\Support\EventWallClock::isFuture($this->registration_deadline)
+            && \App\Support\EventWallClock::isFuture($this->starts_at);
     }
 
     public function getWaitingListCountAttribute(): int

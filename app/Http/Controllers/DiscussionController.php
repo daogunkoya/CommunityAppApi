@@ -52,8 +52,17 @@ class DiscussionController extends Controller
             // Get blocked user IDs
             $blockedUserIds = $user->blockedUsers()->pluck('blocked_user_id')->toArray();
 
+            $blockedEitherWayIds = $user->blockedEitherWayUserIds();
+
             $query = Discussion::with(['user', 'gameType', 'comments', 'likes'])
-                ->withCount(['comments', 'likes'])
+                ->withCount([
+                    'comments' => function ($comments) use ($blockedEitherWayIds) {
+                        if ($blockedEitherWayIds !== []) {
+                            $comments->whereNotIn('user_id', $blockedEitherWayIds);
+                        }
+                    },
+                    'likes',
+                ])
                 ->whereNotIn('user_id', $blockedUserIds); // Exclude blocked users
 
             // Apply search filter

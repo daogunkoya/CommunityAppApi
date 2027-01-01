@@ -129,6 +129,8 @@ test('authenticated user can list messages', function () {
 });
 
 test('listing messages marks them as read', function () {
+    $this->travelTo(now()->startOfSecond());
+
     $user = User::factory()->create();
     $otherUser = User::factory()->create();
     $conversation = Conversation::factory()->create();
@@ -144,14 +146,9 @@ test('listing messages marks them as read', function () {
 
     $this->getJson("/api/conversations/{$conversation->id}/messages");
 
-    $this->assertDatabaseHas('messages', [
-        'id' => $message->id,
-        'read_at' => now() // approximately
-    ]);
-
-    // Strict check that it's not null
     $message->refresh();
     $this->assertNotNull($message->read_at);
+    $this->assertTrue($message->read_at->equalTo(now()));
 });
 
 test('non-participant cannot access conversation', function () {

@@ -390,7 +390,7 @@ class DashboardController extends Controller
                     return $query->whereIn('game_type_id', $userInterestIds);
                 })
                 ->whereIn('status', ['open', 'filling-fast', 'registration-open'])
-                ->where('starts_at', '>=', now())
+                ->where('starts_at', '>=', \App\Support\EventWallClock::nowString())
                 ->orderBy('starts_at', 'asc')
                 ->limit($limit)
                 ->get();
@@ -601,7 +601,7 @@ class DashboardController extends Controller
     private function countUpcomingEvents(): int
     {
         $upcomingGames = GameEvent::where('starts_at', '>=', \App\Support\EventWallClock::nowString())->whereNull('cancelled_at')->count();
-        $upcomingTournaments = Tournament::where('starts_at', '>=', now())
+        $upcomingTournaments = Tournament::where('starts_at', '>=', \App\Support\EventWallClock::nowString())
             ->whereNotIn('status', ['cancelled', 'completed', 'rejected', 'draft'])
             ->count();
 
@@ -722,7 +722,7 @@ class DashboardController extends Controller
         return Tournament::with(['gameType', 'participants'])
             ->whereIn('game_type_id', $interests)
             ->whereIn('status', ['open', 'filling-fast', 'registration-open'])
-            ->where('starts_at', '>=', now())
+            ->where('starts_at', '>=', \App\Support\EventWallClock::nowString())
             ->orderBy('starts_at', 'asc')
             ->limit($limit)
             ->get()

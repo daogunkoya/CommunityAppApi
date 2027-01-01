@@ -142,10 +142,10 @@ class TournamentController extends Controller
             $inactiveStatuses = ['cancelled', 'completed', 'rejected', 'draft'];
             $query->orderByRaw(
                 'CASE WHEN starts_at > ? AND status NOT IN (?, ?, ?, ?) THEN 0 ELSE 1 END',
-                [now(), ...$inactiveStatuses]
+                [\App\Support\EventWallClock::nowString(), ...$inactiveStatuses]
             )->orderByRaw(
                 'CASE WHEN is_featured = 1 AND starts_at > ? AND status NOT IN (?, ?, ?, ?) THEN 0 ELSE 1 END',
-                [now(), ...$inactiveStatuses]
+                [\App\Support\EventWallClock::nowString(), ...$inactiveStatuses]
             )->orderBy('starts_at', 'asc');
 
             $featuredTournament = $this->chooseFeaturedTournament(clone $query);
@@ -199,7 +199,7 @@ class TournamentController extends Controller
                         'user_participation' => [
                             'is_registered' => $tournament->participants()->where('user_id', $user->id)->exists(),
                             'is_waiting' => $tournament->participants()->where('user_id', $user->id)->where('is_waiting', true)->exists(),
-                            'can_register' => $tournament->registration_enabled && ! $tournament->is_full && $tournament->registration_deadline > now(),
+                            'can_register' => $tournament->registration_enabled && ! $tournament->is_full && \App\Support\EventWallClock::isFuture($tournament->registration_deadline),
                             'can_edit' => $this->organiserCanEdit($tournament, $user),
                         ],
                         'created_at' => $tournament->created_at->format('Y-m-d H:i:s'),
@@ -361,7 +361,7 @@ class TournamentController extends Controller
             'country' => 'nullable|string|max:255',
             'latitude' => 'nullable|numeric',
             'longitude' => 'nullable|numeric',
-            'starts_at' => 'required|date|after:now',
+            'starts_at' => ['required', 'date', new \App\Rules\EventStartsAtInFuture],
             'ends_at' => 'required|date|after:starts_at',
             'registration_deadline' => 'required|date|before:starts_at',
             'max_participants' => 'nullable|integer|min:2',
@@ -740,6 +740,12 @@ class TournamentController extends Controller
             }
         }
 
+        foreach (['starts_at', 'ends_at', 'registration_deadline'] as $timeField) {
+            if (! empty($input[$timeField])) {
+                $input[$timeField] = \App\Support\EventWallClock::toWallClock($input[$timeField]);
+            }
+        }
+
         return $input;
     }
 
@@ -776,7 +782,7 @@ class TournamentController extends Controller
             }
 
             // Check if registration deadline has passed
-            if ($tournament->registration_deadline < now()) {
+            if (\App\Support\EventWallClock::isPast($tournament->registration_deadline)) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Registration deadline has passed',
@@ -1040,7 +1046,8 @@ class TournamentController extends Controller
             }
 
             $newStart = Carbon::parse($validated['starts_at']);
-            if (! $newStart->equalTo($tournament->starts_at) && $newStart->lte(now())) {
+            $storedStart = $tournament->starts_at?->format('Y-m-d H:i:s');
+            if ($newStart->format('Y-m-d H:i:s') !== $storedStart && ! \App\Support\EventWallClock::isFuture($newStart)) {
                 $errors['starts_at'] = ['The start time must stay in the future when it is changed.'];
             }
 
@@ -1277,14 +1284,14 @@ class TournamentController extends Controller
 
     private function isUpcomingActiveTournament(Tournament $tournament): bool
     {
-        return (bool) $tournament->starts_at?->isFuture()
+        return \App\Support\EventWallClock::isFuture($tournament->starts_at)
             && ! in_array($tournament->status, ['cancelled', 'completed', 'rejected', 'draft'], true);
     }
 
     private function chooseFeaturedTournament($query): ?Tournament
     {
         return (clone $query)
-            ->where('starts_at', '>', now())
+            ->where('starts_at', '>', \App\Support\EventWallClock::nowString())
             ->whereNotIn('status', ['cancelled', 'completed', 'rejected', 'draft'])
             ->orderByDesc('is_featured')
             ->orderBy('starts_at')

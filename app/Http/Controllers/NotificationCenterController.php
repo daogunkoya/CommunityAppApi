@@ -65,10 +65,13 @@ class NotificationCenterController extends Controller
             if ($notification) {
                 $notification->markAsRead();
 
+                $unreadQuery = $user->unreadNotifications();
+                $this->excludeBlockedActors($unreadQuery, $user->blockedEitherWayUserIds());
+
                 return response()->json([
                     'success' => true,
                     'message' => 'Notification marked as read.',
-                    'unread_count' => $user->unreadNotifications()->count(),
+                    'unread_count' => $unreadQuery->count(),
                 ]);
             }
 

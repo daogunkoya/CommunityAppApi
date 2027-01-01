@@ -107,6 +107,12 @@ class ConversationController extends Controller
     {
         try {
             $user = $request->user();
+
+            // Community chats ignore participant_ids, including invalid ids.
+            if ($request->input('type') === 'community') {
+                $request->replace(collect($request->all())->except('participant_ids')->all());
+            }
+
             $data = $request->validate([
                 'type' => 'required|in:direct,group,community',
                 'name' => 'nullable|string|max:255',
